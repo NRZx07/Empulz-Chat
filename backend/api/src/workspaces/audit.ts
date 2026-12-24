@@ -20,6 +20,7 @@ export interface TenantAuditParams {
     | "member.removed"
     | "member.left"
     | "member.role_changed"
+| "member.promoted_to_superadmin"
     | "channel.created"
     | "channel.archived"
     | "channel.unarchived"

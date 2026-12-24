@@ -852,7 +852,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           return reply.status(403).send({
             error: {
               code: "ANNOUNCEMENT_CHANNEL_RESTRICTED",
-              message: "Only workspace admins or owners can post in this announcement channel",
+              message: "Only workspace admins can post in this announcement channel",
               requestId: request.id,
             },
           });
@@ -1708,7 +1708,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               payload: { messageId },
             });
 
-            // Audit ONLY admin/owner deletion of someone else's message
+            // Audit ONLY admin deletion of someone else's message
             if (existing.author_id !== principal.userId) {
               await recordTenantAuditLog(client, {
                 workspaceId,
@@ -2639,7 +2639,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     {
       ...openApiDoc({
         tags: ["Messages"],
-        summary: "List edit history for a message (author or workspace admin/owner only)",
+        summary: "List edit history for a message (author or workspace admin only)",
         bearerAuth: true,
         params: z.object({
           workspaceId: z.string().uuid(),

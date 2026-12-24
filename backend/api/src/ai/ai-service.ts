@@ -299,7 +299,7 @@ export async function generateChannelSummary(
     workspaceId: string;
     channelId: string;
     userId: string;
-    workspaceRole: "owner" | "admin" | "member";
+    workspaceRole: "superadmin" | "admin" | "member";
     since?: SummarySinceRange;
     limit?: number;
     apiKey?: string;

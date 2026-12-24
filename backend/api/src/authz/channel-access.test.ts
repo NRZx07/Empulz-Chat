@@ -28,7 +28,7 @@ describe("canAccessChannel Authorization Seam", () => {
 
   const ownerContext: ChannelAccessContext = {
     userId: "018f3a2b-0000-7000-8000-000000000005",
-    workspaceRole: "owner",
+    workspaceRole: "superadmin",
   };
 
   const regularMemberContext: ChannelAccessContext = {

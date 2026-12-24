@@ -640,7 +640,9 @@ export async function buildApp(
     });
   });
 
-  const hasRealValkeyClient =
+  const SUPERADMIN_EMAIL = deps.config.SUPERADMIN_EMAIL;
+
+const hasRealValkeyClient =
     typeof (deps.valkey as Partial<Redis>).duplicate === "function" &&
     !(deps.valkey as { isInMemoryShim?: boolean }).isInMemoryShim;
   const ownedUnfurlDispatcher =

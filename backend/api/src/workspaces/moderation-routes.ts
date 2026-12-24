@@ -126,12 +126,8 @@ export const workspaceModerationRoutes: FastifyPluginAsync<{ deps: AppDependenci
             return { error: "NOT_FOUND" as const };
           }
 
-          if (target.role === "owner") {
-            return { error: "FORBIDDEN_HIERARCHY" as const };
-          }
-
-          // Built-in hierarchy: owner > admin > member.
-          // Custom moderators (member role with TIMEOUT_MEMBERS) cannot timeout admins/owners or other moderators.
+          // Built-in hierarchy: admin > member.
+          // Custom moderators (member role with TIMEOUT_MEMBERS) cannot timeout admins or other moderators.
           if (target.role !== "member") {
             if (roleRank[callerRole] <= roleRank[target.role]) {
               return { error: "FORBIDDEN_HIERARCHY" as const };

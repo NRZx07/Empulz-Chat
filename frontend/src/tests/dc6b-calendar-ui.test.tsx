@@ -76,7 +76,7 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
       vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === "/api/v1/workspaces") {
           return makeJsonResponse({
-            workspaces: [{ id: "ws-1", name: "Acme", slug: "acme", role: "owner" }],
+            workspaces: [{ id: "ws-1", name: "Acme", slug: "acme", role: "superadmin" }],
           });
         }
         if (url === "/api/v1/workspaces/ws-1/members") {
@@ -86,7 +86,7 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
                 id: "u-1",
                 displayName: "Alice Tester",
                 avatarUrl: null,
-                role: "owner",
+                role: "superadmin",
                 joinedAt: "2026-11-28T09:00:00.000Z",
               },
             ],
@@ -215,7 +215,7 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
         id: "u-1",
         displayName: "Alice Tester",
         avatarUrl: null,
-        role: "owner",
+        role: "superadmin",
         joinedAt: "2026-11-28T09:00:00.000Z",
         customStatusText: null as string | null,
         customStatusEmoji: null as string | null,
@@ -238,7 +238,7 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
       vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === "/api/v1/workspaces") {
           return makeJsonResponse({
-            workspaces: [{ id: "ws-1", name: "Acme", slug: "acme", role: "owner" }],
+            workspaces: [{ id: "ws-1", name: "Acme", slug: "acme", role: "superadmin" }],
           });
         }
         if (url === "/api/v1/workspaces/ws-1/channels") {

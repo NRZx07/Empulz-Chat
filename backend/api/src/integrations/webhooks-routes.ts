@@ -58,7 +58,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "List incoming webhooks for workspace (admin/owner only)",
+        summary: "List incoming webhooks for workspace (admin only)",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         response: { 200: z.object({ webhooks: z.array(webhookDtoSchema) }) },
@@ -72,7 +72,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can manage webhooks",
+            message: "Only workspace admins can manage webhooks",
             requestId: request.id,
           },
         });
@@ -103,7 +103,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "Create an incoming webhook for a channel (admin/owner only)",
+        summary: "Create an incoming webhook for a channel (admin only)",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         body: createWebhookSchema,
@@ -118,7 +118,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can create webhooks",
+            message: "Only workspace admins can create webhooks",
             requestId: request.id,
           },
         });
@@ -185,7 +185,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "Update incoming webhook settings (admin/owner only)",
+        summary: "Update incoming webhook settings (admin only)",
         bearerAuth: true,
         params: webhookParamSchema,
         body: updateWebhookSchema,
@@ -202,7 +202,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can update webhooks",
+            message: "Only workspace admins can update webhooks",
             requestId: request.id,
           },
         });
@@ -286,7 +286,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
     {
       ...openApiDoc({
         tags: ["Integrations"],
-        summary: "Delete an incoming webhook (admin/owner only)",
+        summary: "Delete an incoming webhook (admin only)",
         bearerAuth: true,
         params: webhookParamSchema,
         response: { 204: z.undefined() },
@@ -302,7 +302,7 @@ export const webhookManagementRoutes: FastifyPluginAsync<{ deps: AppDependencies
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can delete webhooks",
+            message: "Only workspace admins can delete webhooks",
             requestId: request.id,
           },
         });

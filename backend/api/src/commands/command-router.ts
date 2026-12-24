@@ -132,7 +132,7 @@ export async function executeSlashCommand(params: {
   workspaceId: string;
   channelId: string;
   userId: string;
-  workspaceRole: "owner" | "admin" | "member";
+  workspaceRole: "superadmin" | "admin" | "member";
   userDisplayName: string;
   command: string;
   text: string;

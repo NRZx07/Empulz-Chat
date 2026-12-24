@@ -3,7 +3,7 @@ import type { WorkspaceRole } from "./schemas.js";
 export const roleRank: Record<WorkspaceRole, number> = {
   member: 1,
   admin: 2,
-  owner: 3,
+  superadmin: 3,
 };
 
 /**

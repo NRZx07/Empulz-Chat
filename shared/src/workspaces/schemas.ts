@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
+export const WORKSPACE_ROLES = ["superadmin", "admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
 export const createWorkspaceSchema = z
@@ -25,7 +25,7 @@ export const createInviteSchema = z
 export const createWorkspaceInviteSchema = z
   .object({
     email: z.string().trim().toLowerCase().max(254).email("Invalid email address"),
-    role: z.enum(["admin", "member"]).default("member"),
+    role: z.enum(WORKSPACE_ROLES).default("member"),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
   })
   .strict();

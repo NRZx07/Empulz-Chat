@@ -83,7 +83,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
                 id: "ws-new",
                 name: "Acme Engineering",
                 slug: "acme-engineering",
-                role: "owner",
+                role: "superadmin",
               },
             },
             201,
@@ -390,7 +390,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
         },
       ];
 
-      let currentRole: "member" | "admin" | "owner" = "member";
+      let currentRole: "member" | "admin" | "superadmin" = "member";
       const fetchMock = vi.fn().mockImplementation(async (url: string) => {
         if (url === "/api/v1/workspaces") {
           return makeJsonResponse({
@@ -448,7 +448,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
 
       // 3. Owner view
       queryClient.clear();
-      currentRole = "owner";
+      currentRole = "superadmin";
       renderWithQuery(
         <MemoryRouter initialEntries={["/w/ws-1/settings"]}>
           <Routes>
@@ -523,7 +523,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
         if (url === "/api/v1/workspaces") {
           return makeJsonResponse({
             workspaces: [
-              { id: "ws-1", name: "Alpha One", slug: "alpha-one", role: "owner" },
+              { id: "ws-1", name: "Alpha One", slug: "alpha-one", role: "superadmin" },
               { id: "ws-2", name: "Beta Two", slug: "beta-two", role: "member" },
             ],
           });

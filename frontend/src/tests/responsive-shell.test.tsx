@@ -39,7 +39,7 @@ function stubWorkspaceFetch() {
     vi.fn().mockImplementation(async (url: string) => {
       if (url === "/api/v1/workspaces") {
         return makeJsonResponse({
-          workspaces: [{ id: "ws-1", name: "Empulz Core", slug: "empulz-core", role: "owner" }],
+          workspaces: [{ id: "ws-1", name: "Empulz Core", slug: "empulz-core", role: "superadmin" }],
         });
       }
       if (url === "/api/v1/workspaces/ws-1/channels") {
@@ -84,7 +84,7 @@ function stubWorkspaceFetch() {
               userId: "u-1",
               displayName: "Jordan Lee",
               avatarUrl: null,
-              role: "owner",
+              role: "superadmin",
               joinedAt: "2026-01-01T00:00:00.000Z",
             },
           ],

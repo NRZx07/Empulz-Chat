@@ -103,7 +103,7 @@ describe("Phase 7.2 Advanced Search Operators & Jump Highlight UI Tests", () => 
       vi.fn().mockImplementation(async (url: string) => {
         if (url === "/api/v1/workspaces") {
           return makeJsonResponse({
-            workspaces: [{ id: "ws-1", name: "Acme Labs", slug: "acme-labs", role: "owner" }],
+            workspaces: [{ id: "ws-1", name: "Acme Labs", slug: "acme-labs", role: "superadmin" }],
           });
         }
         if (url === "/api/v1/workspaces/ws-1/channels") {
@@ -146,7 +146,7 @@ describe("Phase 7.2 Advanced Search Operators & Jump Highlight UI Tests", () => 
                 displayName: "Alice Chen",
                 email: "alice@acme.test",
                 avatarUrl: null,
-                role: "owner",
+                role: "superadmin",
                 joinedAt: "2026-11-28T09:00:00.000Z",
               },
               {

@@ -530,7 +530,7 @@ export const workspaceDtoSchema = z.object({
   id: z.string().uuid(),
   slug: z.string(),
   name: z.string(),
-  role: z.enum(["owner", "admin", "member"]).optional(),
+  role: z.enum(["admin", "member"]).optional(),
   createdAt: z.string(),
 });
 

@@ -128,6 +128,7 @@ export const serverEnvSchema = z
     SENTRY_DSN: optionalNonEmptyString,
     GIPHY_API_KEY: optionalNonEmptyString,
     TENOR_API_KEY: optionalNonEmptyString,
+    SUPERADMIN_EMAIL: optionalNonEmptyString,
     OPENAI_API_KEY: optionalNonEmptyString,
     AI_API_KEY: optionalNonEmptyString,
     STORAGE_DRIVER: z.preprocess(

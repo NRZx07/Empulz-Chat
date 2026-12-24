@@ -140,7 +140,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Create a custom workspace role (admin/owner only)",
+        summary: "Create a custom workspace role (admin only)",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         body: createRoleSchema,
@@ -155,7 +155,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can create roles",
+            message: "Only workspace admins can create roles",
             requestId: request.id,
           },
         });
@@ -355,7 +355,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "List role requests in workspace (admin/owner only)",
+        summary: "List role requests in workspace (admin only)",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         querystring: listRoleRequestsQuerySchema,
@@ -370,7 +370,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can view role requests",
+            message: "Only workspace admins can view role requests",
             requestId: request.id,
           },
         });
@@ -428,7 +428,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Approve or reject a pending role request (admin/owner only)",
+        summary: "Approve or reject a pending role request (admin only)",
         bearerAuth: true,
         params: roleRequestParamSchema,
         body: reviewRoleRequestSchema,
@@ -445,7 +445,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can review role requests",
+            message: "Only workspace admins can review role requests",
             requestId: request.id,
           },
         });
@@ -849,7 +849,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can remove member roles",
+            message: "Only workspace admins can remove member roles",
             requestId: request.id,
           },
         });

@@ -56,7 +56,7 @@ describe("CreateGroupDmModal", () => {
             id: "u-1",
             displayName: "Alice",
             email: "alice@test.local",
-            role: "owner",
+            role: "superadmin",
             avatarUrl: null,
             joinedAt: "2026-11-30T00:00:00.000Z",
           },

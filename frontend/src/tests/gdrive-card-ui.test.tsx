@@ -76,7 +76,7 @@ describe("Phase 8 Google Drive Card & Integrations Settings UI Tests", () => {
       <MessageList
         workspaceId="ws-1"
         currentUserId="u-1"
-        myRole="owner"
+        myRole="superadmin"
         isArchived={false}
         members={[]}
         initialLastReadId={null}
@@ -148,7 +148,7 @@ describe("Phase 8 Google Drive Card & Integrations Settings UI Tests", () => {
           headers: new Headers(),
           json: async () => ({
             workspaces: [
-              { id: "ws-1", slug: "acme", name: "Acme", role: "owner", createdAt: "2026-11-01" },
+              { id: "ws-1", slug: "acme", name: "Acme", role: "superadmin", createdAt: "2026-11-01" },
             ],
           }),
         };

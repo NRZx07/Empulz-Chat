@@ -373,7 +373,7 @@ export async function redeemInviteToken(
 
 export async function sendWorkspaceEmailInvite(
   workspaceId: string,
-  input: { email: string; role: "admin" | "member" },
+  input: { email: string; role: "admin" | "member" | "superadmin" },
 ): Promise<EmailInviteResponseDto> {
   return apiClient<EmailInviteResponseDto>(`/workspaces/${workspaceId}/invites`, {
     method: "POST",
@@ -975,6 +975,12 @@ export interface WorkspaceExportDto {
   downloadUrl: string | null;
   expiresAt: string;
   createdAt: string;
+}
+
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  await apiClient<{ status: string }>(`/workspaces/${workspaceId}`, {
+    method: "DELETE",
+  });
 }
 
 export async function requestWorkspaceExport(workspaceId: string): Promise<WorkspaceExportDto> {

@@ -38,8 +38,8 @@ describe("canModifyMessage Authorization Seam", () => {
       expectedReason: "FORBIDDEN",
     },
     {
-      name: "owner cannot edit another user's message",
-      role: "owner",
+      name: "superadmin cannot edit another user's message",
+      role: "superadmin",
       actorId: OTHER_ID,
       authorId: AUTHOR_ID,
       deletedAt: null,
@@ -49,7 +49,7 @@ describe("canModifyMessage Authorization Seam", () => {
     },
     {
       name: "author cannot edit deleted message",
-      role: "owner",
+      role: "superadmin",
       actorId: AUTHOR_ID,
       authorId: AUTHOR_ID,
       deletedAt: new Date("2026-01-01T00:00:00Z"),
@@ -97,7 +97,7 @@ describe("canModifyMessage Authorization Seam", () => {
     },
     {
       name: "owner can delete someone else's message",
-      role: "owner",
+      role: "superadmin",
       actorId: OTHER_ID,
       authorId: AUTHOR_ID,
       deletedAt: null,

@@ -95,7 +95,7 @@ export async function runDemoSeed(targetUrl?: string): Promise<void> {
       `INSERT INTO workspace_members (
          workspace_id, user_id, role, custom_status_text, custom_status_emoji, custom_status_source, custom_status_expires_at
        ) VALUES
-         ($1, $2, 'owner', 'Building the future 🚀', '🚀', 'manual', NULL),
+         ($1, $2, 'admin', 'Building the future 🚀', '🚀', 'manual', NULL),
          ($1, $3, 'admin', 'In a meeting', '📅', 'calendar', $5),
          ($1, $4, 'member', NULL, NULL, 'manual', NULL)
        ON CONFLICT (workspace_id, user_id) DO UPDATE SET

@@ -3,7 +3,7 @@ import { workspaces } from "./workspaces.js";
 import { users } from "./users.js";
 
 // TEMPORARY: Demo Cut shortcut (replaced by real roles/permissions bitfield in Phase 2)
-export type WorkspaceRole = "owner" | "admin" | "member";
+export type WorkspaceRole = "superadmin" | "admin" | "member";
 
 export const workspaceMembers = pgTable(
   "workspace_members",

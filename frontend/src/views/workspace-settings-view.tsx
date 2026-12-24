@@ -44,6 +44,7 @@ import {
   connectGitHub,
   connectGoogleCalendar,
   createWorkspaceInvite,
+  deleteWorkspace,
   disconnectGitHub,
   disconnectGoogleCalendar,
   getGitHubStatus,
@@ -161,7 +162,7 @@ export function WorkspaceSettingsView() {
   const activeWorkspace = workspaces.find((w) => w.id === workspaceId);
   const myRole = activeWorkspace?.role ?? "member";
   const canManageInvites = hasRole(myRole, "admin");
-  const isOwner = hasRole(myRole, "owner");
+  const isOwner = hasRole(myRole, "superadmin");
 
   const membersQuery = useQuery({
     queryKey: workspaceKeys.members(workspaceId ?? ""),
@@ -1085,6 +1086,47 @@ export function WorkspaceSettingsView() {
                   Leave workspace
                 </Button>
               </div>
+
+              {/* Delete Workspace (superadmin only) */}
+              {isOwner && (
+                <div className="p-4 rounded-[var(--radius-card)] border border-danger/30 bg-[var(--status-danger-soft)] flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                      <Trash2 className="h-4 w-4 text-danger" />
+                      Delete workspace
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Permanently delete {activeWorkspace.name} and all of its data. Only superadmins
+                      can do this.
+                    </p>
+                  </div>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={async () => {
+                      if (!workspaceId) return;
+                      if (!window.confirm(`Delete workspace "${activeWorkspace.name}" permanently?`))
+                        return;
+                      try {
+                        await deleteWorkspace(workspaceId);
+                        clearWorkspaceCache(workspaceId);
+                        await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+                        showToast(`Deleted workspace ${activeWorkspace.name}`);
+                        navigate("/", { replace: true });
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error ? err.message : "Failed to delete workspace",
+                          "error",
+                        );
+                      }
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete workspace
+                  </Button>
+                </div>
+              )}
             </section>
           )}
 

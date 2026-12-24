@@ -46,17 +46,6 @@ import {
   publishWorkspaceEvent,
 } from "../realtime/events.js";
 
-function slugify(name: string): string {
-  const base = name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  const suffix = crypto.randomBytes(3).toString("hex");
-  return `${base || "workspace"}-${suffix}`;
-}
-
 export const workspaceRoutes: FastifyPluginAsync<{
   deps: AppDependencies;
   now?: () => number;
@@ -99,10 +88,42 @@ export const workspaceRoutes: FastifyPluginAsync<{
     },
     async (request, reply) => {
       const principal = request.principal!;
+
+      // Check if any global superadmin exists (across all workspaces)
+      const globalSuperadminCheck = await pool.query(
+        `SELECT 1 FROM workspace_members WHERE role = 'superadmin' LIMIT 1`,
+      );
+      const globalSuperadminExists = globalSuperadminCheck.rows.length > 0;
+
+      // If no global superadmin exists yet, allow any user to create workspace
+      // and make them the global superadmin
+      // If global superadmin exists, only they can create new workspaces
+      if (!globalSuperadminExists) {
+        // First user becomes the global superadmin - allow creation
+      } else {
+        // Global superadmin exists, enforce restriction
+        // Check if the current user is the global superadmin
+        const isCurrentUserSuperadmin = await pool.query(
+          `SELECT 1 FROM workspace_members WHERE user_id = $1 AND role = 'superadmin' LIMIT 1`,
+          [principal.userId],
+        );
+        if (isCurrentUserSuperadmin.rows.length === 0) {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Only the global superadmin can create new workspaces.",
+              requestId: request.id,
+            },
+          });
+        }
+      }
+
       const body = createWorkspaceSchema.parse(request.body);
 
+      // Workspace ID and identity
       const workspaceId = crypto.randomUUID();
-      const slug = slugify(body.name);
+      const name = body.name.trim();
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
       const newWorkspace = await withTenantContext(
         pool,
@@ -112,14 +133,24 @@ export const workspaceRoutes: FastifyPluginAsync<{
             `INSERT INTO workspaces (id, slug, name, created_at)
            VALUES ($1, $2, $3, now())
            RETURNING id, slug, name, created_at`,
-            [workspaceId, slug, body.name],
+            [workspaceId, slug, name],
           );
 
-          await client.query(
-            `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
-           VALUES ($1, $2, 'owner', now())`,
-            [workspaceId, principal.userId],
-          );
+          if (!globalSuperadminExists) {
+            // First user becomes the global superadmin on their workspace
+            await client.query(
+              `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
+             VALUES ($1, $2, 'superadmin', now())`,
+              [workspaceId, principal.userId],
+            );
+          } else {
+            // Global superadmin creates workspace - they remain superadmin
+            await client.query(
+              `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at)
+             VALUES ($1, $2, 'superadmin', now())`,
+              [workspaceId, principal.userId],
+            );
+          }
 
           // Auto-create public #general channel and add creator
           const genRes = await client.query(
@@ -209,7 +240,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
           id: newWorkspace.workspace.id,
           slug: newWorkspace.workspace.slug,
           name: newWorkspace.workspace.name,
-          role: "owner",
+          role: "admin",
           createdAt: newWorkspace.workspace.created_at,
         },
       });
@@ -304,6 +335,63 @@ export const workspaceRoutes: FastifyPluginAsync<{
           createdAt: ws.created_at,
         },
       });
+    },
+  );
+
+  // DELETE /workspaces/:workspaceId (superadmin only)
+  fastify.delete(
+    "/workspaces/:workspaceId",
+    {
+      ...openApiDoc({
+        tags: ["Workspaces"],
+        summary: "Delete a workspace (superadmin only)",
+        bearerAuth: true,
+        params: workspaceIdParamSchema,
+        response: { 200: genericOkSchema },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember, requireRole("superadmin")],
+    },
+    async (request, reply) => {
+      const { workspaceId } = request.membership!;
+      const principal = request.principal!;
+
+      await withTenantContext(
+        pool,
+        { workspaceId, userId: principal.userId },
+        async (_tx, client) => {
+          // Bypass RLS for this superadmin-only destructive operation
+          await client.query(`SET LOCAL row_security = off`);
+
+          // Delete child records referencing workspaces / channels / members in correct dependency order
+          await client.query(`DELETE FROM ai_summaries WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM analytics_daily_rollups WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM audit_logs WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_exports WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_invites WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_import_jobs WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_onboarding_steps WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM slash_commands WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM moderation_actions WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM email_domain_rules WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM invite_allowlist WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM incoming_webhooks WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM channel_categories WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM roles WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM member_roles WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM role_requests WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM saved_messages WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM message_reminders WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM scheduled_messages WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM channel_permission_overwrites WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM channel_canvases WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM channel_notification_preferences WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM channels WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspace_members WHERE workspace_id = $1`, [workspaceId]);
+          await client.query(`DELETE FROM workspaces WHERE id = $1`, [workspaceId]);
+        },
+      );
+
+      return reply.status(200).send({ status: "ok" });
     },
   );
 
@@ -1459,28 +1547,43 @@ export const workspaceRoutes: FastifyPluginAsync<{
     },
   );
 
-  // PATCH /workspaces/:workspaceId/members/:userId {role} (owner only; cannot change owner; never leave zero owners)
+  // PATCH /workspaces/:workspaceId/members/:userId {role} (role management)
   fastify.patch(
     "/workspaces/:workspaceId/members/:userId",
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Update workspace member role",
+        summary: "Update workspace member role - superadmin can promote/demote, admin can only promote member→admin",
         bearerAuth: true,
         params: workspaceUserParamSchema,
         body: updateMemberRoleSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, requireWorkspaceMember, requireRole("owner")],
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       const { workspaceId } = request.membership!;
       const { userId: targetUserId } = request.params as { userId?: string };
       const body = updateMemberRoleSchema.parse(request.body);
+      const callerRole = request.membership!.role;
 
       if (!targetUserId || !z.string().uuid().safeParse(targetUserId).success) {
         return reply.status(404).send({
           error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
+        });
+      }
+
+      // Check if caller is superadmin or admin
+      const isSuperadmin = hasRole(callerRole, "superadmin");
+      const isAdmin = hasRole(callerRole, "admin");
+
+      if (!isSuperadmin && !isAdmin) {
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only workspace admins and superadmins can change member roles",
+            requestId: request.id,
+          },
         });
       }
 
@@ -1498,17 +1601,31 @@ export const workspaceRoutes: FastifyPluginAsync<{
             return { error: "NOT_FOUND" as const };
           }
 
-          // Never leave zero owners
-          if (hasRole(target.role, "owner") && !hasRole(body.role, "owner")) {
-            const countRes = await client.query(
-              `SELECT count(*)::int as count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'`,
-              [workspaceId],
-            );
-            const ownerCount = countRes.rows[0]?.count ?? 0;
-            if (ownerCount <= 1) {
-              return { error: "CANNOT_DEMOTE_LAST_OWNER" as const };
+          // Prevent admin from removing their own superadmin status via role change
+          if (!isSuperadmin && target.role === "superadmin") {
+            return { error: "CANNOT_CHANGE_SUPERADMIN_ROLE" as const };
+          }
+
+          // Admin can only promote member→admin, not admin→member or demote
+          if (isAdmin && !isSuperadmin) {
+            if (target.role === "admin" && body.role === "member") {
+              return { error: "ADMIN_CANNOT_DEMOTE_TO_MEMBER" as const };
+            }
+            if (target.role === "superadmin") {
+              return { error: "ADMIN_CANNOT_CHANGE_SUPERADMIN" as const };
+            }
+            // Allow member→admin promotion
+            if (target.role === "member" && body.role === "admin") {
+              // Valid promotion
+            } else if (target.role === "member" && body.role === "member") {
+              // No change needed
+            } else {
+              return { error: "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN" as const };
             }
           }
+
+          // Superadmin can do anything: member↔admin↔superadmin
+          // No restrictions for superadmin
 
           await client.query(
             `UPDATE workspace_members SET role = $1 WHERE workspace_id = $2 AND user_id = $3`,
@@ -1539,11 +1656,38 @@ export const workspaceRoutes: FastifyPluginAsync<{
             error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
           });
         }
-        if (res.error === "CANNOT_DEMOTE_LAST_OWNER") {
+        if (res.error === "CANNOT_CHANGE_SUPERADMIN_ROLE") {
           return reply.status(400).send({
             error: {
-              code: "CANNOT_DEMOTE_LAST_OWNER",
-              message: "Cannot demote the only workspace owner",
+              code: "CANNOT_CHANGE_SUPERADMIN_ROLE",
+              message: "Only the global superadmin can change the superadmin role",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CANNOT_DEMOTE_TO_MEMBER") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CANNOT_DEMOTE_TO_MEMBER",
+              message: "Admins can only promote members to admin, not demote",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CANNOT_CHANGE_SUPERADMIN") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CANNOT_CHANGE_SUPERADMIN",
+              message: "Admins cannot change the superadmin's role",
+              requestId: request.id,
+            },
+          });
+        }
+        if (res.error === "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN") {
+          return reply.status(400).send({
+            error: {
+              code: "ADMIN_CAN_ONLY_PROMOTE_MEMBER_TO_ADMIN",
+              message: "Admins can only promote members to admin role",
               requestId: request.id,
             },
           });
@@ -1554,7 +1698,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
     },
   );
 
-  // DELETE /workspaces/:workspaceId/members/:userId (owner: anyone except self; admin: only 'member'; /members/me = leave)
+  // DELETE /workspaces/:workspaceId/members/:userId (admin: anyone except self; /members/me = leave)
   fastify.delete(
     "/workspaces/:workspaceId/members/:userId",
     {
@@ -1582,19 +1726,19 @@ export const workspaceRoutes: FastifyPluginAsync<{
       }
 
       if (isLeaving) {
-        // Leave flow: last owner cannot leave
+        // Leave flow: last admin cannot leave
         const res = await withTenantContext(
           pool,
           { workspaceId, userId: principal.userId },
           async (_tx, client) => {
-            if (hasRole(callerRole, "owner")) {
+            if (hasRole(callerRole, "admin")) {
               const countRes = await client.query(
-                `SELECT count(*)::int as count FROM workspace_members WHERE workspace_id = $1 AND role = 'owner'`,
+                `SELECT count(*)::int as count FROM workspace_members WHERE workspace_id = $1 AND role = 'admin'`,
                 [workspaceId],
               );
-              const ownerCount = countRes.rows[0]?.count ?? 0;
-              if (ownerCount <= 1) {
-                return { error: "CANNOT_LEAVE_AS_LAST_OWNER" as const };
+              const adminCount = countRes.rows[0]?.count ?? 0;
+              if (adminCount <= 1) {
+                return { error: "CANNOT_LEAVE_AS_LAST_ADMIN" as const };
               }
             }
 
@@ -1638,11 +1782,11 @@ export const workspaceRoutes: FastifyPluginAsync<{
           },
         );
 
-        if ("error" in res && res.error === "CANNOT_LEAVE_AS_LAST_OWNER") {
+        if ("error" in res && res.error === "CANNOT_LEAVE_AS_LAST_ADMIN") {
           return reply.status(400).send({
             error: {
-              code: "CANNOT_LEAVE_AS_LAST_OWNER",
-              message: "Last owner cannot leave the workspace",
+              code: "CANNOT_LEAVE_AS_LAST_ADMIN",
+              message: "Last admin cannot leave the workspace",
               requestId: request.id,
             },
           });
@@ -1693,11 +1837,9 @@ export const workspaceRoutes: FastifyPluginAsync<{
             return { error: "NOT_FOUND" as const };
           }
 
-          // Admin cannot remove owner or another admin
-          if (!hasRole(callerRole, "owner")) {
-            if (hasRole(target.role, "admin")) {
-              return { error: "ADMIN_CANNOT_REMOVE_ADMIN_OR_OWNER" as const };
-            }
+          // Admin cannot remove themselves via this endpoint (use /members/me to leave)
+          if (targetUserId === principal.userId) {
+            return { error: "CANNOT_REMOVE_SELF" as const };
           }
 
           // Find private channels user belongs to
@@ -1746,11 +1888,11 @@ export const workspaceRoutes: FastifyPluginAsync<{
             error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
           });
         }
-        if (res.error === "ADMIN_CANNOT_REMOVE_ADMIN_OR_OWNER") {
-          return reply.status(403).send({
+        if (res.error === "CANNOT_REMOVE_SELF") {
+          return reply.status(400).send({
             error: {
-              code: "FORBIDDEN",
-              message: "Admins cannot remove other admins or owners",
+              code: "CANNOT_REMOVE_SELF",
+              message: "Use /members/me to leave the workspace",
               requestId: request.id,
             },
           });
@@ -1950,7 +2092,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Request a workspace data export archive (owner/admin)",
+        summary: "Request a workspace data export archive (admin only)",
         params: workspaceIdParamSchema,
         response: { 200: genericOkSchema },
       }),
@@ -2056,7 +2198,7 @@ export const workspaceRoutes: FastifyPluginAsync<{
     {
       ...openApiDoc({
         tags: ["Workspaces"],
-        summary: "Get latest workspace data export status (owner/admin)",
+        summary: "Get latest workspace data export status (admin only)",
         params: workspaceIdParamSchema,
         response: { 200: genericOkSchema },
       }),

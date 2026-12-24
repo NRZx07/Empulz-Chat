@@ -63,6 +63,17 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       const principal = request.principal!;
       const body = createChannelSchema.parse(request.body);
 
+      // Only admin+ can create public/private channels. Members cannot create channels.
+      if (!hasRole(workspaceRole, "admin")) {
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only workspace admins can create channels.",
+            requestId: request.id,
+          },
+        });
+      }
+
       const requiresAdminSettings =
         Boolean(body.isAnnouncement) ||
         Boolean(body.isDefault) ||
@@ -72,7 +83,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           error: {
             code: "FORBIDDEN",
             message:
-              "Only workspace admins or owners can configure announcement, default, or slow mode settings",
+              "Only workspace admins can configure announcement, default, or slow mode settings",
             requestId: request.id,
           },
         });
@@ -543,7 +554,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     {
       ...openApiDoc({
         tags: ["Channels"],
-        summary: "Create a channel category (admin/owner only)",
+        summary: "Create a channel category (admin only)",
         bearerAuth: true,
         params: workspaceIdParamSchema,
         body: createChannelCategorySchema,
@@ -558,7 +569,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can manage categories",
+            message: "Only workspace admins can manage categories",
             requestId: request.id,
           },
         });
@@ -644,7 +655,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     {
       ...openApiDoc({
         tags: ["Channels"],
-        summary: "Update a channel category (admin/owner only)",
+        summary: "Update a channel category (admin only)",
         bearerAuth: true,
         params: channelCategoryParamSchema,
         body: updateChannelCategorySchema,
@@ -661,7 +672,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can manage categories",
+            message: "Only workspace admins can manage categories",
             requestId: request.id,
           },
         });
@@ -780,7 +791,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     {
       ...openApiDoc({
         tags: ["Channels"],
-        summary: "Delete a channel category and unlink its channels (admin/owner only)",
+        summary: "Delete a channel category and unlink its channels (admin only)",
         bearerAuth: true,
         params: channelCategoryParamSchema,
         response: { 200: z.object({ ok: z.boolean(), categoryId: z.string().uuid() }) },
@@ -796,7 +807,7 @@ export const channelRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         return reply.status(403).send({
           error: {
             code: "FORBIDDEN",
-            message: "Only workspace admins or owners can manage categories",
+            message: "Only workspace admins can manage categories",
             requestId: request.id,
           },
         });

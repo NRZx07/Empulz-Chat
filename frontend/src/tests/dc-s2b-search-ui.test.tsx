@@ -64,7 +64,7 @@ describe("DC-S2b Full-Text Message Search UI Tests", () => {
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url === "/api/v1/workspaces") {
         return makeJsonResponse({
-          workspaces: [{ id: "ws-1", name: "Acme Labs", slug: "acme-labs", role: "owner" }],
+          workspaces: [{ id: "ws-1", name: "Acme Labs", slug: "acme-labs", role: "superadmin" }],
         });
       }
       if (url === "/api/v1/workspaces/ws-1/channels") {
@@ -119,7 +119,7 @@ describe("DC-S2b Full-Text Message Search UI Tests", () => {
               id: "u-1",
               displayName: "Alice Chen",
               avatarUrl: null,
-              role: "owner",
+              role: "superadmin",
               joinedAt: "2026-11-28T09:00:00.000Z",
             },
             {

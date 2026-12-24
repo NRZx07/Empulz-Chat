@@ -34,7 +34,7 @@ export function RolePill({ role, color }: RolePillProps) {
 
   const normalized = role.toLowerCase();
   const tone =
-    normalized === "owner" || normalized === "admin"
+    normalized === "superadmin" || normalized === "admin"
       ? "bg-[var(--accent-primary-soft)] text-primary border-primary/35"
       : normalized === "moderator"
         ? "bg-[var(--status-info-soft)] text-info border-info/30"

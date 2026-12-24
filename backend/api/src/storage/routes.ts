@@ -467,7 +467,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               [validWorkspaceId, sessionPrincipal.userId],
             );
             const role = memberRes.rows[0]?.role;
-            if (role !== "owner" && role !== "admin") {
+            if (role !== "admin") {
               return false;
             }
             const wsExportRes = await client.query<{ id: string }>(
@@ -503,7 +503,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           pool,
           { workspaceId: prefixWorkspaceId, userId: sessionPrincipal.userId },
           async (_tx, client) => {
-            const memberRes = await client.query<{ role: "owner" | "admin" | "member" }>(
+            const memberRes = await client.query<{ role: "admin" | "member" }>(
               `SELECT role FROM workspace_members
                WHERE workspace_id = $1 AND user_id = $2
                LIMIT 1`,

@@ -74,7 +74,7 @@ export const genericUnfurlRoutes: FastifyPluginAsync<{ deps: AppDependencies }> 
           pool,
           { workspaceId: body.workspaceId, userId: principal.userId },
           async (_tx, client) => {
-            const memberRes = await client.query<{ role: "owner" | "admin" | "member" }>(
+            const memberRes = await client.query<{ role: "admin" | "member" }>(
               `SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2`,
               [body.workspaceId, principal.userId],
             );
