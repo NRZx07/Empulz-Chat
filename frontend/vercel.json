@@ -3,7 +3,7 @@
   "routes": [
     {
       "src": "/api/v1/(.*)",
-      "dest": "https://empulz-api.onrender.com/api/v1/$1",
+      "dest": "https://empulz-api-x303.onrender.com/api/v1/$1",
       "transforms": [
         {
           "type": "request.headers",

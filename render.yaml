@@ -7,7 +7,7 @@ services:
     dockerfilePath: ./Dockerfile.api
     dockerContext: .
     region: singapore
-    plan: free
+    plan: starter
     healthCheckPath: /health/livez
     envVars:
       - key: NODE_ENV
