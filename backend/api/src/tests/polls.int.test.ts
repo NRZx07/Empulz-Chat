@@ -76,6 +76,10 @@ describe("Native Polls & Real-Time Voting Integration Tests", () => {
   }
 
   async function createWorkspaceAndChannel(ownerToken: string, name: string) {
+    const ownerSub = (
+      JSON.parse(Buffer.from(ownerToken.split(".")[1]!, "base64url").toString()) as { sub: string }
+    ).sub;
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerSub]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

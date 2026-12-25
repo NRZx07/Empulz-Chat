@@ -157,6 +157,7 @@ describe("User Mentions & Broadcast Mentions Integration Tests (Phase 3.3)", () 
     const alice = await createTestUser("alice@example.com", "Alice Owner");
     const bob = await createTestUser("bob@example.com", "Bob Builder");
     const charlie = await createTestUser("charlie@example.com", "Charlie Ops");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.userId]);
 
     const wsRes = await app.inject({
       method: "POST",

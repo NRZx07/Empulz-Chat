@@ -76,6 +76,7 @@ describe("Phase 11.2 Incoming Webhooks Engine Integration Tests", () => {
   it("enforces admin permissions, generates whk_live_ tokens, ingests messages without Origin, respects inactive/rate-limit", async () => {
     const owner = await signupUser("owner@hooks.test", "Owner");
     const member = await signupUser("member@hooks.test", "Member");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

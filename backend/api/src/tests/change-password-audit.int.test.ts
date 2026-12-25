@@ -218,7 +218,11 @@ describe("Phase 1.4 Password Change & Workspace Audit Log Viewer Integration Tes
         displayName: "Owner User",
       },
     });
-    const { accessToken: ownerToken } = ownerSignup.json() as { accessToken: string };
+    const { accessToken: ownerToken, user: ownerUser } = ownerSignup.json() as {
+      accessToken: string;
+      user: { id: string };
+    };
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerUser.id]);
 
     const memberSignup = await app.inject({
       method: "POST",

@@ -119,6 +119,7 @@ describe("Workspace Data Exports & 30-Day Account Deletion Lifecycle", () => {
   it("enforces owner/admin permissions, 24h rate limit, and serves completed workspace export archives", async () => {
     const owner = await signupUser("owner-export@example.com", "Owner Export");
     const member = await signupUser("member-export@example.com", "Member Export");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

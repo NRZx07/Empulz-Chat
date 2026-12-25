@@ -50,9 +50,6 @@ describe("Passkeys Web UI", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (url: string) => {
-        if (url === "/api/v1/login-demo/status") {
-          return makeJsonResponse({ error: { code: "NOT_FOUND" } }, 404);
-        }
         if (url === "/api/v1/auth/passkeys/auth-options") {
           return makeJsonResponse({ challenge: "ch-1", rpId: "localhost" });
         }

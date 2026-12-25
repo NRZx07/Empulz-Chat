@@ -9,7 +9,6 @@ import {
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { canAccessChannel, createRequireWorkspaceMember, requireRole } from "../authz/index.js";
-import { createBlockLoginDemoUserPreHandler } from "../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import {
   channelParamSchema,
   genericOkSchema,
@@ -50,7 +49,6 @@ export const moderationRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
   const pool = db as unknown as Pool;
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db);
 
   // PATCH /workspaces/:workspaceId/channels/:channelId/freeze
   fastify.patch(
@@ -64,7 +62,7 @@ export const moderationRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
         body: freezeChannelSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember, requireRole("admin")],
+      preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
       const { workspaceId, channelId } = channelParamSchema.parse(request.params);
@@ -137,7 +135,7 @@ export const moderationRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
         body: reportMessageSchema,
         response: { 201: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember],
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       const { workspaceId, messageId } = messageReportParamSchema.parse(request.params);
@@ -273,7 +271,7 @@ export const moderationRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
         body: resolveModerationReportSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember, requireRole("admin")],
+      preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
       const { workspaceId, reportId } = moderationReportParamSchema.parse(request.params);

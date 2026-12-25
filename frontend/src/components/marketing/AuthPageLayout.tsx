@@ -1,6 +1,10 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ASSETS } from "../../assets/marketing";
+import { NEW_YEAR_ASSETS } from "../../assets/newyear";
+import { usePointerMotion } from "../../hooks/usePointerMotion";
+import { useSkinStore } from "../../stores/skin";
+import { NewYearAuthLayout } from "../newyear/new-year-auth-layout";
 import { LoginArtwork } from "./LoginArtwork";
 import { FIELD, SMALL_TEXT } from "./auth-page-styles";
 
@@ -14,13 +18,13 @@ const FOOTER_LINK =
   "inline-flex min-h-11 items-center whitespace-nowrap hover:underline desk:min-h-0";
 
 const ORBS = [
-  { src: ASSETS.orbCoral, left: 1035.79, top: 100, size: 248.038, float: 14, time: 5.1 },
-  { src: ASSETS.orbAmber, left: 1573.21, top: 5, size: 378.947, float: -18, time: 6.5 },
-  { src: ASSETS.orbViolet, left: 993.3, top: 520, size: 333.014, float: 16, time: 5.8 },
-  { src: ASSETS.orbPink, left: 1705.26, top: 590, size: 229.665, float: -14, time: 4.6 },
+  { src: ASSETS.orbCoral, left: 1035.79, top: 100, size: 248.038, float: 14, time: 5.1, depth: 45 },
+  { src: ASSETS.orbAmber, left: 1573.21, top: 5, size: 378.947, float: -18, time: 6.5, depth: -38 },
+  { src: ASSETS.orbViolet, left: 993.3, top: 520, size: 333.014, float: 16, time: 5.8, depth: -55 },
+  { src: ASSETS.orbPink, left: 1705.26, top: 590, size: 229.665, float: -14, time: 4.6, depth: 60 },
 ];
 
-interface AuthPageLayoutProps {
+export interface AuthPageLayoutProps {
   title: string;
   accent: string;
   tagline: string;
@@ -31,8 +35,16 @@ interface AuthPageLayoutProps {
 
 /** Page around the sign-in and create-account cards. On desktop it always fits the window. */
 export function AuthPageLayout(props: AuthPageLayoutProps) {
+  const isNewYear = useSkinStore((s) => s.skin === "newyear");
+  return isNewYear ? <NewYearAuthLayout {...props} /> : <DefaultAuthLayout {...props} />;
+}
+
+function DefaultAuthLayout(props: AuthPageLayoutProps) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  usePointerMotion(pageRef);
   return (
     <div
+      ref={pageRef}
       data-theme="light"
       className="marketing-page @container min-h-dvh w-full overflow-x-clip font-regular text-[#140c08]"
     >
@@ -48,11 +60,12 @@ export function AuthPageLayout(props: AuthPageLayoutProps) {
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 -z-10 hidden desk:block"
           >
-            {ORBS.map(({ src, left, top, size, float, time }) => (
+            {ORBS.map(({ src, left, top, size, float, time, depth }) => (
               <img
                 key={src}
                 src={src}
                 alt=""
+                data-depth={depth}
                 className="floating absolute max-w-none"
                 style={
                   {
@@ -168,7 +181,7 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
     <p
       id={id}
       role="alert"
-      className="shake text-sm font-medium-face text-[#8c1d18] desk:text-[max(11px,calc(14.928*var(--d)))]"
+      className="shake text-sm font-medium-face text-[#8c1d18] desk:text-[max(11px,calc(14.928*var(--d)))] ny:text-[#ffb4a8]"
     >
       {children}
     </p>
@@ -190,7 +203,10 @@ export function AuthSwitch({
       className={`flex flex-wrap items-center justify-center gap-x-[calc(6.89*var(--d))] text-center ${SMALL_TEXT}`}
     >
       <span>{question}</span>
-      <Link to={to} className="font-semi text-[#d94800] hover:underline focus-visible:rounded-sm">
+      <Link
+        to={to}
+        className="font-semi text-[#d94800] hover:underline focus-visible:rounded-sm ny:text-[#ff8f4a]"
+      >
         {label}
       </Link>
     </div>
@@ -203,6 +219,7 @@ type PasswordInputProps = Omit<React.ComponentProps<"input">, "type" | "classNam
 };
 
 export function PasswordInput({ visible, onToggle, ...input }: PasswordInputProps) {
+  const isNewYear = useSkinStore((s) => s.skin === "newyear");
   return (
     <div className="relative">
       <input
@@ -216,14 +233,18 @@ export function PasswordInput({ visible, onToggle, ...input }: PasswordInputProp
         aria-label={visible ? "Hide password" : "Show password"}
         aria-controls={input.id}
         onClick={onToggle}
-        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-[calc(16.077*var(--d))] hover:bg-white/35 desk:w-[calc(57*var(--d))]"
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-[calc(16.077*var(--d))] hover:bg-white/35 ny:hover:bg-white/15 desk:w-[calc(57*var(--d))]"
       >
         <span className="relative block">
-          <img src={ASSETS.iconEye} alt="" className="block w-[calc(22.967*var(--d))]" />
+          <img
+            src={isNewYear ? NEW_YEAR_ASSETS.iconEye : ASSETS.iconEye}
+            alt=""
+            className="block w-[calc(22.967*var(--d))]"
+          />
           {visible && (
             <span
               aria-hidden="true"
-              className="absolute inset-x-0 top-1/2 h-px -rotate-45 bg-[#2b1b12]"
+              className="absolute inset-x-0 top-1/2 h-px -rotate-45 bg-[#2b1b12] ny:bg-white"
             />
           )}
         </span>

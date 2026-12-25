@@ -4,7 +4,6 @@ import { createScheduledMessageSchema, z } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { canAccessChannel, createRequireWorkspaceMember } from "../authz/index.js";
-import { createBlockLoginDemoUserPreHandler } from "../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { channelParamSchema, genericOkSchema, openApiDoc } from "../openapi.js";
 import { withTenantContext } from "../security/rls-context.js";
 
@@ -24,7 +23,6 @@ export const scheduledRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
   const pool = db as unknown as Pool;
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db);
 
   // POST /workspaces/:workspaceId/channels/:channelId/scheduled-messages
   fastify.post(
@@ -38,7 +36,7 @@ export const scheduledRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
         body: createScheduledMessageSchema,
         response: { 201: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember],
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       const { workspaceId, channelId } = channelParamSchema.parse(request.params);
@@ -210,7 +208,7 @@ export const scheduledRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = as
         params: scheduledIdParamSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember],
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       const { workspaceId, id } = scheduledIdParamSchema.parse(request.params);

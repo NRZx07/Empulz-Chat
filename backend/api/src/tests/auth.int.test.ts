@@ -400,11 +400,11 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
     expect(Number(blockedLogin.headers["retry-after"])).toBeGreaterThan(0);
     expect(Number(blockedLogin.headers["x-ratelimit-remaining"])).toBe(0);
 
-    // Test signup rate limit (5 per min per IP)
+    // Test signup rate limit (20 per min per IP)
     const keys = await valkey.keys("rl:signup:*");
     if (keys.length > 0) await valkey.del(...keys);
 
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 20; i++) {
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/auth/signup",
@@ -418,7 +418,7 @@ describe("Auth Lite Integration Tests (DC-1a)", () => {
       expect(res.statusCode).toBe(201);
     }
 
-    // 6th signup must 429
+    // 21st signup must 429
     const blockedSignup = await app.inject({
       method: "POST",
       url: "/api/v1/auth/signup",

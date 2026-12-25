@@ -34,6 +34,8 @@ export const channels = pgTable(
     description: varchar("description", { length: 1000 }),
     isAnnouncement: boolean("is_announcement").default(false).notNull(),
     isDefault: boolean("is_default").default(false).notNull(),
+    isListed: boolean("is_listed").default(false).notNull(),
+    team: text("team"),
     isGroupDm: boolean("is_group_dm").default(false).notNull(),
     slowModeSeconds: integer("slow_mode_seconds").default(0).notNull(),
     position: integer("position").default(0).notNull(),

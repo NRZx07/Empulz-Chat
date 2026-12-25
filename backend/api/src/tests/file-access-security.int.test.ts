@@ -94,7 +94,7 @@ describe("File Access Security (Signed file_session Cookie & AuthZ)", () => {
     const ws2 = ws2Res.rows[0]!.id;
 
     await adminPool.query(
-      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'member'), ($4, $5, 'owner')`,
+      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($4, $5, 'admin')`,
       [ws1, alice.userId, bob.userId, ws2, outsider.userId],
     );
 

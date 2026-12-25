@@ -3568,4 +3568,152 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
       });
     },
   );
+
+  // GET /workspaces/:workspaceId/channels/:channelId/messages/:messageId/receipts
+  const receiptUserDtoSchema = z.object({
+    id: z.string().uuid(),
+    displayName: z.string(),
+    avatarUrl: z.string().nullable(),
+    role: z.enum(["superadmin", "admin", "member"]),
+  });
+
+  fastify.get(
+    "/workspaces/:workspaceId/channels/:channelId/messages/:messageId/receipts",
+    {
+      ...openApiDoc({
+        tags: ["Messages"],
+        summary: "Get read receipts for a top-level message",
+        bearerAuth: true,
+        params: z.object({
+          workspaceId: z.string().uuid(),
+          channelId: z.string().uuid(),
+          messageId: z.string().uuid(),
+        }),
+        response: {
+          200: z.object({
+            readBy: z.array(receiptUserDtoSchema),
+            notReadBy: z.array(receiptUserDtoSchema),
+          }),
+        },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember],
+    },
+    async (request, reply) => {
+      const { workspaceId } = request.membership!;
+      const principal = request.principal!;
+      const rawParams = request.params as {
+        workspaceId?: string;
+        channelId?: string;
+        messageId?: string;
+      };
+      const channelIdCheck = z.string().uuid().safeParse(rawParams.channelId);
+      const messageIdCheck = z.string().uuid().safeParse(rawParams.messageId);
+      if (!channelIdCheck.success || !messageIdCheck.success) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Message not found", requestId: request.id },
+        });
+      }
+      const channelId = channelIdCheck.data;
+      const messageId = messageIdCheck.data;
+
+      const outcome = await withTenantContext(
+        pool,
+        { workspaceId, userId: principal.userId },
+        async (_tx, client) => {
+          // Caller must be an actual member of the channel or DM (never bypass)
+          const memCheck = await client.query<{ user_id: string }>(
+            `SELECT user_id
+             FROM channel_members
+             WHERE channel_id = $1 AND workspace_id = $2 AND user_id = $3`,
+            [channelId, workspaceId, principal.userId],
+          );
+          if (memCheck.rows.length === 0) {
+            return { error: "NOT_FOUND" as const };
+          }
+
+          const msgRes = await client.query<{
+            id: string;
+            author_id: string;
+            parent_id: string | null;
+            deleted_at: Date | null;
+            ephemeral_expires_at: Date | null;
+            is_one_time_view: boolean;
+            created_at: Date;
+          }>(
+            `SELECT id, author_id, parent_id, deleted_at, ephemeral_expires_at, is_one_time_view, created_at
+             FROM messages
+             WHERE id = $1 AND workspace_id = $2 AND channel_id = $3`,
+            [messageId, workspaceId, channelId],
+          );
+          const msg = msgRes.rows[0];
+          if (
+            !msg ||
+            msg.deleted_at !== null ||
+            msg.parent_id !== null ||
+            msg.ephemeral_expires_at !== null ||
+            msg.is_one_time_view
+          ) {
+            return { error: "NOT_FOUND" as const };
+          }
+
+          const rowsRes = await client.query<{
+            id: string;
+            display_name: string;
+            avatar_url: string | null;
+            role: "superadmin" | "admin" | "member";
+            has_read: boolean;
+          }>(
+            `SELECT u.id,
+                    u.display_name,
+                    u.avatar_url,
+                    wm.role,
+                    (cm.last_read_message_id IS NOT NULL AND cm.last_read_message_id >= $5::uuid) AS has_read
+             FROM channel_members cm
+             INNER JOIN workspace_members wm
+               ON wm.workspace_id = cm.workspace_id AND wm.user_id = cm.user_id
+             INNER JOIN users u
+               ON u.id = cm.user_id AND u.deleted_at IS NULL
+             WHERE cm.channel_id = $1
+               AND cm.workspace_id = $2
+               AND cm.user_id <> $3
+               AND cm.joined_at <= $4
+             ORDER BY u.display_name ASC`,
+            [channelId, workspaceId, msg.author_id, msg.created_at, msg.id],
+          );
+
+          const readBy: Array<{
+            id: string;
+            displayName: string;
+            avatarUrl: string | null;
+            role: "superadmin" | "admin" | "member";
+          }> = [];
+          const notReadBy: typeof readBy = [];
+
+          for (const row of rowsRes.rows) {
+            const entry = {
+              id: row.id,
+              displayName: row.display_name,
+              avatarUrl: row.avatar_url,
+              role: row.role,
+            };
+            if (row.has_read) {
+              readBy.push(entry);
+            } else {
+              notReadBy.push(entry);
+            }
+          }
+
+          return { readBy, notReadBy };
+        },
+      );
+
+      if ("error" in outcome) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Message not found", requestId: request.id },
+        });
+      }
+
+      return reply.status(200).send(outcome);
+    },
+  );
 };

@@ -1,0 +1,224 @@
+/* New Year theme. Everything here applies only while <html> has data-skin="newyear". */
+
+@custom-variant ny (&:where([data-skin="newyear"], [data-skin="newyear"] *));
+
+@utility font-caveat {
+  font-family: "Caveat Brush", cursive;
+  font-weight: 400;
+}
+
+:root[data-skin="newyear"] {
+  --bg-rail: rgba(255, 255, 255, 0.6);
+  --bg-sidebar: rgba(255, 246, 243, 0.8);
+  --bg-canvas: rgba(255, 255, 255, 0.55);
+  --bg-elevated: #fff4ef;
+  --bg-hover: rgba(255, 255, 255, 0.5);
+  --bg-active: rgba(255, 106, 16, 0.22);
+  --bg-selected: rgba(255, 106, 16, 0.32);
+  --text-primary: #1d1412;
+  --text-secondary: #3a2c2a;
+  --text-muted: #57423d;
+  --accent-primary: #a83b00;
+  --accent-hover: #8a3000;
+  --border-hairline: rgba(120, 80, 90, 0.22);
+  --border-subtle: rgba(120, 80, 90, 0.34);
+  --bg-subtle: #ffe8db;
+  --accent-primary-soft: rgba(255, 106, 16, 0.16);
+  --status-danger-soft: rgba(255, 240, 238, 0.85);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --brand-gradient: linear-gradient(#ff6a10, #ff6a10);
+  --glass-panel: rgba(255, 255, 255, 0.55);
+  --glass-card: rgba(255, 255, 255, 0.64);
+  --glass-chip: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+  --glass-shadow: none;
+  --festive-line: #ff6a10;
+  --festive-text: #b03e00;
+  --app-base: #edd9db;
+  --stage-tint: rgba(255, 244, 236, 0.58);
+}
+
+:root[data-skin="newyear"].dark,
+[data-skin="newyear"] [data-theme="dark"] {
+  --bg-rail: rgba(42, 30, 46, 0.72);
+  --bg-sidebar: rgba(36, 28, 52, 0.86);
+  --bg-canvas: rgba(23, 20, 51, 0.45);
+  --bg-elevated: #2e2138;
+  --bg-hover: rgba(255, 255, 255, 0.12);
+  --bg-active: rgba(255, 106, 16, 0.34);
+  --bg-selected: rgba(255, 106, 16, 0.7);
+  --text-primary: #ffffff;
+  --text-secondary: #ece4ee;
+  --text-muted: #d3c8d6;
+  --accent-primary: #ff9c58;
+  --accent-hover: #ffb784;
+  --border-hairline: rgba(232, 181, 160, 0.26);
+  --border-subtle: rgba(232, 181, 160, 0.4);
+  --bg-subtle: #3c2c47;
+  --accent-primary-soft: rgba(255, 106, 16, 0.24);
+  --status-danger-soft: rgba(80, 26, 40, 0.85);
+  --glass-panel: rgba(42, 30, 46, 0.62);
+  --glass-card: rgba(42, 30, 46, 0.76);
+  --glass-chip: rgba(42, 30, 46, 0.66);
+  --glass-edge: rgba(232, 181, 160, 0.35);
+  --festive-text: #ff8a42;
+  --app-base: #171433;
+  --stage-tint: linear-gradient(135deg, rgba(62, 30, 14, 0.76), rgba(66, 32, 15, 0.66));
+}
+
+[data-skin="newyear"] body {
+  background: url("../assets/newyear/chat-light.png") center / cover no-repeat fixed var(--app-base);
+}
+
+/* The page background shows through the scrollbar track, so keep it dark beside the dark pages. */
+[data-skin="newyear"] body:has(> #root > .marketing-page[data-theme="dark"]) {
+  background: #0f1433;
+}
+
+[data-skin="newyear"].dark body {
+  background-image: url("../assets/newyear/chat-dark.png");
+}
+
+[data-skin="newyear"][data-lights="off"].dark body {
+  background-image:
+    linear-gradient(rgb(8 7 27 / 0.6), rgb(8 7 27 / 0.6)), url("../assets/newyear/chat-dark.png");
+}
+
+/* The chat sits on a tinted, softly blurred sheet, so it stands out from the picture. The blur is on
+   ::before because on the panel itself it would trap the drawers, which are position: fixed. */
+[data-skin="newyear"] .chat-stage {
+  background: none;
+}
+
+[data-skin="newyear"] .chat-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--stage-tint);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+
+[data-skin="newyear"] .chat-stage > * {
+  position: relative;
+}
+
+[data-skin="newyear"] :is(nav.glass-panel, .chat-composer, .today-card) {
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@media (min-width: 1024px) {
+  [data-skin="newyear"] :is(.glass-sidebar, .glass-drawer) {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+}
+
+/* Selected row in the channel list */
+[data-skin="newyear"] .glass-sidebar .glass-chip[class*="shadow-"] {
+  background: var(--bg-selected);
+  border-color: transparent;
+}
+
+/* "Today" line between messages */
+[data-skin="newyear"] .chat-stage [role="separator"][aria-label^="Date"] > div {
+  background: var(--festive-line);
+  opacity: 0.7;
+}
+
+[data-skin="newyear"] .chat-stage [role="separator"][aria-label^="Date"] > span {
+  color: var(--festive-text);
+}
+
+/* Icons inside the sign-in and create-account fields */
+[data-skin="newyear"] .marketing-page :is(input[type="email"], input[autocomplete$="password"]) {
+  padding-left: calc(68 * var(--d));
+  background-image: url("../assets/newyear/icon-email.svg");
+  background-repeat: no-repeat;
+  background-position: calc(17 * var(--d)) center;
+  background-size: calc(27.56 * var(--d)) auto;
+}
+
+[data-skin="newyear"] .marketing-page input[autocomplete$="password"] {
+  background-image: url("../assets/newyear/icon-lock.svg");
+}
+
+/* Moving sky of the sign-in pages. Everything starts invisible, so it stays hidden when the user
+   prefers reduced motion. */
+.ny-snow {
+  opacity: 0;
+  animation: ny-snow var(--time) linear var(--delay) infinite;
+}
+
+.ny-star {
+  opacity: 0;
+  box-shadow: 0 0 6px 1px rgb(255 226 168 / 0.8);
+  animation: ny-star var(--time) ease-in-out var(--delay) infinite alternate;
+}
+
+.ny-firework {
+  opacity: 0;
+  translate: -50% -50%;
+  filter: drop-shadow(0 0 5px rgb(255 190 120 / 0.65));
+  animation: ny-firework 5.6s ease-out var(--delay) infinite;
+}
+
+.ny-greeting {
+  animation: ny-greeting 2.6s ease-in-out infinite alternate;
+}
+
+@keyframes ny-snow {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0);
+  }
+  6%,
+  88% {
+    opacity: var(--snow-opacity);
+  }
+  50% {
+    transform: translate3d(var(--drift), 50vh, 0) rotate(180deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 102vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes ny-star {
+  from {
+    opacity: 0.1;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+@keyframes ny-firework {
+  0% {
+    opacity: 0;
+    scale: 0.05;
+  }
+  8% {
+    opacity: 1;
+  }
+  26% {
+    opacity: 0.95;
+    scale: 1;
+  }
+  44%,
+  100% {
+    opacity: 0;
+    scale: 1.12;
+  }
+}
+
+@keyframes ny-greeting {
+  to {
+    scale: 1.045;
+    filter: drop-shadow(0 0 16px rgb(255 160 60 / 0.75));
+  }
+}

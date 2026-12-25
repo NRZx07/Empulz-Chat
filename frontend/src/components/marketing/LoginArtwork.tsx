@@ -21,6 +21,7 @@ export function LoginArtwork() {
       tailX: 37.2,
       size: 22.737,
       time: 2.8,
+      depth: 24,
     },
     {
       text: "Let's sync!",
@@ -34,12 +35,14 @@ export function LoginArtwork() {
       tailX: 56.05,
       size: 23.541,
       time: 3.4,
+      depth: 32,
     },
   ];
   return (
     <div className="@container/illustration relative mx-auto w-full max-w-[560px] desk:absolute desk:top-[calc(350*var(--d))] desk:left-[calc(140*var(--d))] desk:w-[calc(780*var(--d))] desk:max-w-none">
       <div className="relative aspect-[855/514] [--a:calc(100cqw/855)]">
         <div
+          data-depth={-10}
           className="absolute left-0 mask-no-repeat"
           style={{
             top: a(55.83),
@@ -66,33 +69,37 @@ export function LoginArtwork() {
             />
           </div>
         </div>
-        {labels.map(({ text, tail, x, y, width, height, rotate, fill, tailX, size, time }) => (
-          <div
-            key={text}
-            className="floating absolute grid place-items-center rounded-[calc(13.78*var(--a))] leading-[normal] whitespace-nowrap text-white drop-shadow-[0_calc(9.187*var(--a))_calc(9.187*var(--a))_#5a1e0033] font-poppins"
-            style={{
-              ...float(-10, time),
-              left: a(x),
-              top: a(y),
-              width: a(width),
-              height: a(height),
-              rotate: `${rotate}deg`,
-              background: fill,
-              fontSize: a(size),
-            }}
-          >
-            {text}
-            <img
-              src={tail}
-              alt=""
-              className="absolute rotate-180"
-              style={{ left: a(tailX), top: a(height - 2.29), width: a(17.9006) }}
-            />
-          </div>
-        ))}
+        {labels.map(
+          ({ text, tail, x, y, width, height, rotate, fill, tailX, size, time, depth }) => (
+            <div
+              key={text}
+              data-depth={depth}
+              className="floating absolute grid place-items-center rounded-[calc(13.78*var(--a))] leading-[normal] whitespace-nowrap text-white drop-shadow-[0_calc(9.187*var(--a))_calc(9.187*var(--a))_#5a1e0033] font-poppins"
+              style={{
+                ...float(-10, time),
+                left: a(x),
+                top: a(y),
+                width: a(width),
+                height: a(height),
+                rotate: `${rotate}deg`,
+                background: fill,
+                fontSize: a(size),
+              }}
+            >
+              {text}
+              <img
+                src={tail}
+                alt=""
+                className="absolute rotate-180"
+                style={{ left: a(tailX), top: a(height - 2.29), width: a(17.9006) }}
+              />
+            </div>
+          ),
+        )}
         <img
           src={ASSETS.bubbleChartLogin}
           alt=""
+          data-depth={-28}
           className="floating absolute rotate-7"
           style={{
             ...float(-9, 2.4),

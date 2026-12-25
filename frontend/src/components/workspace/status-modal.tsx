@@ -159,6 +159,7 @@ export function StatusModal({
             <button
               type="button"
               aria-label="Choose status emoji"
+              data-emoji-toggle
               onClick={() => setPickerOpen((cur) => !cur)}
               className="h-10 w-11 shrink-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-background flex items-center justify-center text-lg hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >

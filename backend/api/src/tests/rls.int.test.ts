@@ -690,8 +690,8 @@ describe("Database Foundation & Row Level Security (Step 0.3)", () => {
       .returning();
 
     await adminDb.insert(schema.workspaceMembers).values([
-      { workspaceId: wsA!.id, userId: userA!.id, role: "owner" },
-      { workspaceId: wsB!.id, userId: userB!.id, role: "owner" },
+      { workspaceId: wsA!.id, userId: userA!.id, role: "admin" },
+      { workspaceId: wsB!.id, userId: userB!.id, role: "admin" },
     ]);
 
     // User A under user ctx: sees only user A's membership

@@ -12,7 +12,6 @@ import {
 } from "@empulz/shared";
 import type { AppDependencies, GitHubOAuthClient, GitHubOAuthExchangeResult } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
-import { createBlockLoginDemoUserPreHandler } from "../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { createRequireWorkspaceMember } from "../authz/index.js";
 import { decryptOAuthToken, encryptOAuthToken } from "../crypto/token-crypto.js";
 import { advanceChannelLastMessage } from "../messages/routes.js";
@@ -198,7 +197,6 @@ export const githubIntegrationRoutes: FastifyPluginAsync<{ deps: AppDependencies
   const valkey = deps.valkey as unknown as Redis;
 
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db); // LOGIN-DEMO (removable)
   const requireWorkspaceMember = createRequireWorkspaceMember(pool);
   const githubOAuth = deps.githubOAuth ?? createDefaultGitHubOAuthClient(deps.fetchImpl);
 
@@ -268,7 +266,7 @@ export const githubIntegrationRoutes: FastifyPluginAsync<{ deps: AppDependencies
         params: workspaceIdParamSchema,
         response: { 200: z.object({ authorizeUrl: z.string() }) },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser, requireWorkspaceMember], // LOGIN-DEMO (removable)
+      preHandler: [requireAuth, requireWorkspaceMember],
     },
     async (request, reply) => {
       if (!isGitHubConfigured()) {

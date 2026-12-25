@@ -260,6 +260,11 @@ export async function canAccessChannel(
 
   const { channel, isMember, hasCustomAdministrator, computedBits } = resolved;
 
+  // DMs always require being a member of that DM, even with ADMINISTRATOR
+  if (channel.type === "dm" && !isMember) {
+    return { allowed: false, reason: "NOT_FOUND" };
+  }
+
   // Custom ADMINISTRATOR role bypasses private channel membership and all deny overwrites
   if (hasCustomAdministrator) {
     if (action === "post" && channel.archivedAt !== null && channel.archivedAt !== undefined) {
@@ -268,8 +273,8 @@ export async function canAccessChannel(
     return { allowed: true };
   }
 
-  // Private channels and DMs require channel membership unless explicit ADMINISTRATOR
-  if ((channel.type === "private" || channel.type === "dm") && !isMember) {
+  // Private channels require channel membership unless explicit ADMINISTRATOR
+  if (channel.type === "private" && !isMember) {
     return { allowed: false, reason: "NOT_FOUND" };
   }
 

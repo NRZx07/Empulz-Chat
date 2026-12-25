@@ -14,6 +14,7 @@ import {
   type ThreadCache,
 } from "../lib/message-cache";
 import { markChannelRead } from "../lib/messages-api";
+import { showIncomingMessagePopup } from "../lib/message-popup";
 import { onNetworkOnline, pingNetworkHealth, syncRealtimeStatusToNetwork } from "../lib/network";
 import { clearOutbox, drainOutbox } from "../lib/outbox";
 import { queryClient } from "../lib/query-client";
@@ -701,6 +702,13 @@ export function handleRealtimeFrame(frame: RealtimeIncomingFrame): void {
         } else {
           applyChannelUnreadUpdate(frame.workspaceId, frame.channelId, msg, currentUserId);
         }
+
+        // No popup for a message the user is already looking at in the focused window.
+        const isLookingAtIt =
+          isViewingLiveBottom && (typeof document === "undefined" || document.hasFocus());
+        if (!isLookingAtIt && currentUserId) {
+          void showIncomingMessagePopup(frame.workspaceId, frame.channelId, msg, currentUserId);
+        }
       }
     }
   }
@@ -748,6 +756,7 @@ export function connectRealtime(): void {
 
 export function disconnectRealtime(): void {
   realtimeClient.disconnect();
+  useUiStore.getState().clearMessagePopups();
   clearOutbox();
   syncRealtimeStatusToNetwork("idle");
   for (const timer of typingTimers.values()) {

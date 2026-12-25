@@ -4,7 +4,6 @@ export interface AccountAuditParams {
   action:
     | "auth.signup"
     | "auth.login_success"
-    | "auth.login_demo" // LOGIN-DEMO (removable)
     | "auth.login_failure"
     | "auth.logout"
     | "auth.refresh_reuse_detected"

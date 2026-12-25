@@ -312,5 +312,55 @@ describe("canAccessChannel Authorization Seam", () => {
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe("NOT_FOUND");
     });
+
+    it("denies DM access to non-members even if user has custom ADMINISTRATOR permission", async () => {
+      const mockDb = {
+        query: async (sql: string) => {
+          if (sql.includes("FROM channels")) {
+            return {
+              rows: [
+                {
+                  id: "dm-1",
+                  workspaceId: "ws-1",
+                  type: "dm",
+                  categoryId: null,
+                  createdBy: "other-user",
+                  archivedAt: null,
+                  isMember: false,
+                },
+              ],
+            };
+          }
+          if (sql.includes("FROM member_roles")) {
+            return {
+              rows: [{ id: "role-admin", name: "SuperCustom", permissions_bitwise: "1" }],
+            };
+          }
+          if (sql.includes("FROM roles")) {
+            return { rows: [] };
+          }
+          if (sql.includes("FROM channel_permission_overwrites")) {
+            return { rows: [] };
+          }
+          if (sql.includes("SELECT is_guest")) {
+            return { rows: [{ is_guest: false }] };
+          }
+          return { rows: [] };
+        },
+      };
+
+      expect(await canAccessChannel(mockDb, ownerContext, "dm-1", "read")).toEqual({
+        allowed: false,
+        reason: "NOT_FOUND",
+      });
+      expect(await canAccessChannel(mockDb, adminContext, "dm-1", "post")).toEqual({
+        allowed: false,
+        reason: "NOT_FOUND",
+      });
+      expect(await canAccessChannel(mockDb, regularMemberContext, "dm-1", "read")).toEqual({
+        allowed: false,
+        reason: "NOT_FOUND",
+      });
+    });
   });
 });

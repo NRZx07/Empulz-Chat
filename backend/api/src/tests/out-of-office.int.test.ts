@@ -79,6 +79,8 @@ describe("Out-of-Office Auto-Reply & GCal Sync Integration Tests", () => {
       user: { id: string };
     };
 
+    await adminPool.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
+
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -230,6 +232,7 @@ describe("Out-of-Office Auto-Reply & GCal Sync Integration Tests", () => {
     expect(putRes.statusCode).toBe(200);
 
     // Seed a Google Calendar connection for Alice
+    const nowMs = Date.now();
     const connectionId = await withTenantContext(
       runtimePool,
       { userId: alice.userId },
@@ -245,15 +248,15 @@ describe("Out-of-Office Auto-Reply & GCal Sync Integration Tests", () => {
             "alice@gmail.com",
             encryptOAuthToken("refresh-tok"),
             encryptOAuthToken("access-tok"),
-            new Date("2026-12-06T23:59:59.000Z"),
+            new Date(nowMs + 12 * 3600_000),
           ],
         );
         return res.rows[0]!.id;
       },
     );
 
-    const nowMs = Date.parse("2026-12-06T12:00:00.000Z");
-    const eventEndIso = "2026-12-06T18:00:00.000Z";
+    const eventStartIso = new Date(nowMs - 3 * 3600_000).toISOString();
+    const eventEndIso = new Date(nowMs + 6 * 3600_000).toISOString();
 
     // 1. Sync with active OOO event -> enables OOO + sets 🌴 + end_time
     const fetchActiveOoo: typeof fetch = async () =>
@@ -265,7 +268,7 @@ describe("Out-of-Office Auto-Reply & GCal Sync Integration Tests", () => {
               status: "confirmed",
               eventType: "outOfOffice",
               summary: "Out of Office - Vacation",
-              start: { dateTime: "2026-12-06T09:00:00.000Z" },
+              start: { dateTime: eventStartIso },
               end: { dateTime: eventEndIso },
             },
           ],

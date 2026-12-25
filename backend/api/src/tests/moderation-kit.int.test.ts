@@ -82,6 +82,7 @@ describe("Channel Moderation Kit Integration Tests", () => {
     const owner = await signupUser("mod-owner@example.com", "Owner");
     const moderator = await signupUser("mod-moderator@example.com", "Moderator");
     const member = await signupUser("mod-member@example.com", "Member");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

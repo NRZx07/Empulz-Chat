@@ -3,14 +3,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 import { Redis } from "ioredis";
 import { buildApp } from "../app.js";
-import { hashPassword } from "../auth/argon2.js";
 import {
   getTestMigrationUrl,
   getTestRuntimeUrl,
   getTestValkeyUrl,
   setupTestDatabase,
 } from "../db/test-setup.js";
-import { LOGIN_DEMO_OWNER } from "../login-demo/personas.js";
 
 const adminUrl = getTestMigrationUrl();
 const runtimeUrl = getTestRuntimeUrl();
@@ -25,8 +23,6 @@ const testConfig = {
   DATABASE_MIGRATION_URL: adminUrl,
   VALKEY_URL: testValkeyUrl,
   AUTO_VERIFY_EMAIL: true,
-  LOGIN_DEMO_ENABLED: true,
-  LOGIN_DEMO_ALLOW_PRODUCTION: false,
   JWT_ACCESS_SECRET: "k8xL9pQ2mZ4vB7cD1eF3aH5jK6nM8oP0qR2sT4uV6wX8",
   JWT_REFRESH_SECRET: "y9zB1cD3eF5gH7jK9mN1oP3qR5sT7uV9wX1yZ3aB5cD7",
   GITHUB_REDIRECT_URI: "http://localhost:4000/api/v1/integrations/github/callback",
@@ -51,7 +47,6 @@ describe("Auth Refresh Real Request Integration Tests", () => {
   let appPool: pg.Pool;
   let valkey: Redis;
   let app: Awaited<ReturnType<typeof buildApp>>;
-  let unusablePasswordHash: string;
 
   beforeAll(async () => {
     await setupTestDatabase();
@@ -61,7 +56,6 @@ describe("Auth Refresh Real Request Integration Tests", () => {
 
     appPool = new pg.Pool({ connectionString: runtimeUrl, max: 10 });
     valkey = new Redis(testConfig.VALKEY_URL);
-    unusablePasswordHash = await hashPassword(crypto.randomBytes(32).toString("hex"));
 
     app = await buildApp({ db: appPool, valkey, config: testConfig }, { logger: false });
   });
@@ -111,36 +105,6 @@ describe("Auth Refresh Real Request Integration Tests", () => {
     const body = refreshRes.json() as { accessToken?: string };
     expect(typeof body.accessToken).toBe("string");
     expect(body.accessToken!.length).toBeGreaterThan(10);
-  });
-
-  it("accepts POST /api/v1/auth/refresh with Content-Type: application/json and empty body after Test Login", async () => {
-    await adminClient.query(
-      `INSERT INTO users (email, display_name, password_hash, email_verified_at)
-       VALUES ($1, $2, $3, now())`,
-      [LOGIN_DEMO_OWNER.email, LOGIN_DEMO_OWNER.displayName, unusablePasswordHash],
-    );
-
-    const demoRes = await app.inject({
-      method: "POST",
-      url: "/api/v1/login-demo/login",
-      headers: { origin: testConfig.WEB_ORIGIN },
-    });
-    expect(demoRes.statusCode).toBe(200);
-    const cookie = extractRefreshCookie(demoRes.headers["set-cookie"]);
-
-    const refreshRes = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/refresh",
-      headers: {
-        origin: testConfig.WEB_ORIGIN,
-        cookie,
-        "content-type": "application/json",
-      },
-      payload: "",
-    });
-    expect(refreshRes.statusCode).toBe(200);
-    const body = refreshRes.json() as { accessToken?: string };
-    expect(typeof body.accessToken).toBe("string");
   });
 
   it("keeps refresh-token reuse detection strict on double refresh with the same cookie", async () => {

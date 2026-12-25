@@ -172,41 +172,14 @@ describe("serverEnvSchema", () => {
     ).toThrow(EnvValidationError);
   });
 
-  // LOGIN-DEMO (removable)
-  it("defaults LOGIN_DEMO_ENABLED and LOGIN_DEMO_ALLOW_PRODUCTION to false and gates production", () => {
-    const defaults = parseEnv(serverEnvSchema, validEnv);
-    expect(defaults.LOGIN_DEMO_ENABLED).toBe(false);
-    expect(defaults.LOGIN_DEMO_ALLOW_PRODUCTION).toBe(false);
-
-    const nonProdEnabled = parseEnv(serverEnvSchema, {
+  it("ignores leftover LOGIN_DEMO_* env variables without crashing", () => {
+    const parsed = parseEnv(serverEnvSchema, {
       ...validEnv,
-      NODE_ENV: "development",
-      LOGIN_DEMO_ENABLED: "true",
-    });
-    expect(nonProdEnabled.LOGIN_DEMO_ENABLED).toBe(true);
-    expect(nonProdEnabled.LOGIN_DEMO_ALLOW_PRODUCTION).toBe(false);
-
-    const prodVapidEnv = {
-      ...validEnv,
-      NODE_ENV: "production",
-      VAPID_PUBLIC_KEY: "prod-vapid-public-key-value",
-      VAPID_PRIVATE_KEY: "prod-vapid-private-key-value",
-    };
-
-    expect(() =>
-      parseEnv(serverEnvSchema, {
-        ...prodVapidEnv,
-        LOGIN_DEMO_ENABLED: "true",
-      }),
-    ).toThrow(/LOGIN_DEMO_ENABLED/);
-
-    const prodAllowed = parseEnv(serverEnvSchema, {
-      ...prodVapidEnv,
       LOGIN_DEMO_ENABLED: "true",
       LOGIN_DEMO_ALLOW_PRODUCTION: "true",
     });
-    expect(prodAllowed.LOGIN_DEMO_ENABLED).toBe(true);
-    expect(prodAllowed.LOGIN_DEMO_ALLOW_PRODUCTION).toBe(true);
+    expect("LOGIN_DEMO_ENABLED" in parsed).toBe(false);
+    expect("LOGIN_DEMO_ALLOW_PRODUCTION" in parsed).toBe(false);
   });
 
   it("defaults GITHUB_REDIRECT_URI and preprocesses empty GitHub vars", () => {
@@ -294,6 +267,45 @@ describe("serverEnvSchema", () => {
     });
     expect(s3Env.STORAGE_DRIVER).toBe("s3");
     expect(s3Env.S3_BUCKET).toBe("empulz-attachments");
+  });
+
+  it("validates optional team codes (min 7 non-space chars, distinct) and SUPERADMIN_EMAILS (max 4)", () => {
+    const ok = parseEnv(serverEnvSchema, {
+      ...validEnv,
+      TEAM_CODE_TECH: "tech team 1",
+      TEAM_CODE_SALES: "sales-team-1",
+      TEAM_CODE_GENERAL: "general-team-1",
+      TEAM_CODE_SUPERADMIN: "super-admin-1",
+      SUPERADMIN_EMAILS: " Alice@Example.com , bob@example.com ",
+    });
+    expect(ok.TEAM_CODE_TECH).toBe("tech team 1");
+    expect(ok.SUPERADMIN_EMAILS).toBe("Alice@Example.com , bob@example.com");
+
+    expect(() => parseEnv(serverEnvSchema, { ...validEnv, TEAM_CODE_TECH: "a b c d e f" })).toThrow(
+      EnvValidationError,
+    );
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        TEAM_CODE_TECH: "Alpha Beta 1",
+        TEAM_CODE_SALES: "alphabeta1",
+      }),
+    ).toThrow(EnvValidationError);
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        SUPERADMIN_EMAILS: "a@x.com,b@x.com,c@x.com,d@x.com,e@x.com",
+      }),
+    ).toThrow(EnvValidationError);
+
+    expect(() =>
+      parseEnv(serverEnvSchema, {
+        ...validEnv,
+        SUPERADMIN_EMAILS: "not-an-email",
+      }),
+    ).toThrow(EnvValidationError);
   });
 });
 

@@ -65,7 +65,7 @@ describe("Inline Media Processing (No Worker) - EXIF/GPS Strip & EICAR", () => {
     );
     const workspaceId = wsRes.rows[0]!.id;
     await adminPool.query(
-      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')`,
       [workspaceId, userId],
     );
     const token = await signAccessToken({ userId, sessionId }, config.JWT_ACCESS_SECRET);

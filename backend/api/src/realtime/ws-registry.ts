@@ -51,6 +51,8 @@ export class WsRegistry {
   private readonly userSockets = new Map<string, RegisteredSocket[]>();
   private readonly sessionSockets = new Map<string, Set<RegisteredSocket>>();
   private readonly workspaceSockets = new Map<string, Set<RegisteredSocket>>();
+  private readonly membershipEpoch = new Map<string, number>();
+  private readonly workspaceRevocationEpoch = new Map<string, number>();
 
   private readonly now: () => number;
   private readonly channelMembershipTtlMs: number;
@@ -274,8 +276,8 @@ export class WsRegistry {
       event.type === "typing.started"
         ? (event.data as { userId?: string } | undefined)?.userId
         : undefined;
-    const perUserLookup = new Map<string, boolean>();
     const currentNow = this.now();
+    const expiredUsers = new Map<string, { channelEpoch: number; wsEpoch: number }>();
 
     for (const entry of snapshot) {
       if (senderUserId && entry.userId === senderUserId) {
@@ -289,29 +291,55 @@ export class WsRegistry {
 
       const cachedExpiresAt = channelMap.get(channelId);
       const isFreshPositive = cachedExpiresAt !== undefined && cachedExpiresAt > currentNow;
+      if (!isFreshPositive && !expiredUsers.has(entry.userId)) {
+        const chKey = `${event.workspaceId}:${entry.userId}:${channelId}`;
+        const wsKey = `${event.workspaceId}:${entry.userId}`;
+        expiredUsers.set(entry.userId, {
+          channelEpoch: this.membershipEpoch.get(chKey) ?? 0,
+          wsEpoch: this.workspaceRevocationEpoch.get(wsKey) ?? 0,
+        });
+      }
+    }
 
-      if (!isFreshPositive) {
-        if (cachedExpiresAt !== undefined) {
-          channelMap.delete(channelId);
-        }
+    if (expiredUsers.size > 0) {
+      const checks = await Promise.all(
+        Array.from(expiredUsers.entries()).map(async ([userId, epochs]) => {
+          let allowed = false;
+          try {
+            allowed = await lookupChannelMembership(event.workspaceId, userId, channelId);
+          } catch (err) {
+            this.logger?.error(
+              { err, workspaceId: event.workspaceId, userId, channelId },
+              "Channel membership lookup failed",
+            );
+          }
+          return { userId, allowed, epochs };
+        }),
+      );
 
-        let allowed = perUserLookup.get(entry.userId);
-        if (allowed === undefined) {
-          allowed = await lookupChannelMembership(event.workspaceId, entry.userId, channelId);
-          perUserLookup.set(entry.userId, allowed);
-        }
-
+      for (const { userId, allowed, epochs } of checks) {
         if (!allowed) {
-          channelMap.delete(channelId);
+          for (const sibling of this.userSockets.get(userId) ?? []) {
+            sibling.channelsByWorkspace.get(event.workspaceId)?.delete(channelId);
+          }
           continue;
         }
-
-        // Cache positive membership across all sockets of this user subscribed to this workspace
-        this.markChannelAccess(event.workspaceId, entry.userId, channelId);
+        const chKey = `${event.workspaceId}:${userId}:${channelId}`;
+        const wsKey = `${event.workspaceId}:${userId}`;
+        if (
+          (this.membershipEpoch.get(chKey) ?? 0) === epochs.channelEpoch &&
+          (this.workspaceRevocationEpoch.get(wsKey) ?? 0) === epochs.wsEpoch
+        ) {
+          this.markChannelAccess(event.workspaceId, userId, channelId);
+        }
       }
+    }
 
-      const currentExpiresAt = entry.channelsByWorkspace.get(event.workspaceId)?.get(channelId);
-      if (currentExpiresAt !== undefined && currentExpiresAt > this.now()) {
+    for (const entry of snapshot) {
+      if (senderUserId && entry.userId === senderUserId) {
+        continue;
+      }
+      if (entry.channelsByWorkspace.get(event.workspaceId)?.has(channelId)) {
         this.sendFrame(entry, event);
       }
     }
@@ -386,6 +414,8 @@ export class WsRegistry {
     }
 
     if (event.type === "channel.member_removed") {
+      const chKey = `${event.workspaceId}:${event.userId}:${event.channelId}`;
+      this.membershipEpoch.set(chKey, (this.membershipEpoch.get(chKey) ?? 0) + 1);
       for (const entry of sockets) {
         entry.channelsByWorkspace.get(event.workspaceId)?.delete(event.channelId);
         if (entry.channelsByWorkspace.has(event.workspaceId)) {
@@ -403,6 +433,10 @@ export class WsRegistry {
     }
 
     if (event.type === "channel.access_updated") {
+      if (!event.allowed) {
+        const chKey = `${event.workspaceId}:${event.userId}:${event.channelId}`;
+        this.membershipEpoch.set(chKey, (this.membershipEpoch.get(chKey) ?? 0) + 1);
+      }
       const expiresAt = this.now() + this.channelMembershipTtlMs;
       for (const entry of sockets) {
         const chMap = entry.channelsByWorkspace.get(event.workspaceId);
@@ -424,6 +458,16 @@ export class WsRegistry {
     }
 
     if (event.type === "member.evicted") {
+      if (event.channelId) {
+        const chKey = `${event.workspaceId}:${event.userId}:${event.channelId}`;
+        this.membershipEpoch.set(chKey, (this.membershipEpoch.get(chKey) ?? 0) + 1);
+      } else {
+        const wsKey = `${event.workspaceId}:${event.userId}`;
+        this.workspaceRevocationEpoch.set(
+          wsKey,
+          (this.workspaceRevocationEpoch.get(wsKey) ?? 0) + 1,
+        );
+      }
       for (const entry of sockets) {
         if (!entry.channelsByWorkspace.has(event.workspaceId)) {
           continue;
@@ -449,6 +493,8 @@ export class WsRegistry {
     }
 
     if (event.type === "member.removed") {
+      const wsKey = `${event.workspaceId}:${event.userId}`;
+      this.workspaceRevocationEpoch.set(wsKey, (this.workspaceRevocationEpoch.get(wsKey) ?? 0) + 1);
       for (const entry of sockets) {
         if (!entry.channelsByWorkspace.has(event.workspaceId)) {
           continue;

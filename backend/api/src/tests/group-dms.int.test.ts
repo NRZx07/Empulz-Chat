@@ -91,6 +91,7 @@ describe("Phase 12.1 Group Direct Messages (MPIM) Integration Tests", () => {
     const charlie = await signupUser("Charlie");
     const dave = await signupUser("Dave");
     const outsider = await signupUser("Outsider");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.userId]);
 
     const wsRes = await app.inject({
       method: "POST",

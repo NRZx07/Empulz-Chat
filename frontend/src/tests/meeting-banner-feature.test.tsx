@@ -26,7 +26,9 @@ function stubWorkspaceFetch(options?: { connected?: boolean; events?: unknown[] 
     vi.fn().mockImplementation(async (url: string) => {
       if (url === "/api/v1/workspaces") {
         return makeJsonResponse({
-          workspaces: [{ id: "ws-1", name: "Empulz Core", slug: "empulz-core", role: "superadmin" }],
+          workspaces: [
+            { id: "ws-1", name: "Empulz Core", slug: "empulz-core", role: "superadmin" },
+          ],
         });
       }
       if (url === "/api/v1/workspaces/ws-1/channels") {

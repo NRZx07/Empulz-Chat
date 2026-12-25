@@ -84,7 +84,6 @@ function ensureLocalEnvFile() {
     ["JWT_ACCESS_SECRET", crypto.randomBytes(32).toString("base64")],
     ["JWT_REFRESH_SECRET", crypto.randomBytes(32).toString("base64")],
     ["APP_ENCRYPTION_KEY", crypto.randomBytes(32).toString("base64")],
-    ["LOGIN_DEMO_ENABLED", "true"],
     ["AUTO_VERIFY_EMAIL", "true"],
     ["MAILPIT_HOST", "127.0.0.1"],
     ["STORAGE_DRIVER", "local"],
@@ -301,9 +300,6 @@ async function main() {
   console.log("Running local database migrations and demo seeds...");
   runApiScript("src/db/migrate.ts", isolatedEnv);
   runApiScript("src/db/demo-seed.ts", isolatedEnv);
-  if (parsed.LOGIN_DEMO_ENABLED === "true") {
-    runApiScript("src/login-demo/seed.ts", isolatedEnv);
-  }
 
   // Checked last, because starting Docker can change which ports Windows reserves.
   const apiPort = await pickAppPort("API", Number(parsed.PORT ?? 4000));

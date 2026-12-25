@@ -81,6 +81,10 @@ describe("Per-channel monotonic seq & channel_events Integration Tests", () => {
   }
 
   async function createWorkspaceAndChannel(token: string, wsName: string, chName: string) {
+    const ownerSub = (
+      JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { sub: string }
+    ).sub;
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerSub]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

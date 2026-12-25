@@ -201,6 +201,7 @@ describe("Web Push Notifications & Offline Trigger Integration Tests (Phase 4.1)
     const alice = await createTestUser("alice-msg@example.com", "Alice Sender");
     const bob = await createTestUser("bob-offline@example.com", "Bob Offline");
     const charlie = await createTestUser("charlie-online@example.com", "Charlie Online");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.userId]);
 
     const wsRes = await app.inject({
       method: "POST",

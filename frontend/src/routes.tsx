@@ -12,6 +12,7 @@ import {
 import { LogOut, X } from "lucide-react";
 import { BRAND_NAME } from "@empulz/shared";
 import { ThemeToggle } from "./components/theme-toggle";
+import { MessagePopups } from "./components/messages/message-popups";
 import { SkipLink } from "./components/skip-link";
 import {
   ProtectedRoute,
@@ -179,6 +180,8 @@ export function RootLayout() {
           </div>
         </header>
       )}
+
+      <MessagePopups />
 
       {/* Global Toast Banner */}
       {toast ? (

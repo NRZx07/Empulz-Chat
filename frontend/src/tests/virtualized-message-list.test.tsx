@@ -258,8 +258,8 @@ describe("Virtualized MessageList (@tanstack/react-virtual)", () => {
 
     expect(screen.getByText(/Moderator/i)).toBeInTheDocument();
 
-    const markUnreadButtons = screen.getAllByRole("button", { name: "Mark as unread" });
-    fireEvent.click(markUnreadButtons[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as unread" }));
     expect(onMarkUnread).toHaveBeenCalledWith(msgs[0]);
 
     const undoBtn = screen.getByRole("button", { name: "Undo" });

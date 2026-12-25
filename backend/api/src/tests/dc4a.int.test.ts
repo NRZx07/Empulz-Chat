@@ -232,6 +232,7 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
       `outsider-${crypto.randomUUID()}@example.com`,
       "Outsider User",
     );
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -737,6 +738,7 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
     const { owner, member, outsider, workspaceId } = await setupWorkspaceWithUsers();
 
     // Outsider creates a separate Workspace 2 (Owner is NOT a member of W2)
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [outsider.userId]);
     const ws2Res = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -932,6 +934,7 @@ describe("DC-4a Backend Integration Tests (Unread, Typing & Presence)", () => {
       `joiner-e-${crypto.randomUUID()}@example.com`,
       "Joiner User",
     );
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
 
     const wsRes = await app.inject({
       method: "POST",

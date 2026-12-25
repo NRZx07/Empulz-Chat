@@ -3,12 +3,17 @@ import path from "node:path";
 import type { FastifyPluginAsync } from "fastify";
 import type { Pool } from "pg";
 import type { Redis } from "ioredis";
-import { type AttachmentDto, presignAttachmentSchema, z } from "@empulz/shared";
+import { type AttachmentDto, type WorkspaceRole, presignAttachmentSchema, z } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
 import { FILE_SESSION_COOKIE_NAME, verifyFileCookieToken } from "../auth/cookies.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { createRequireAuth } from "../auth/middleware.js";
-import { canAccessChannel, createRequireWorkspaceMember, replyIfTimedOut } from "../authz/index.js";
+import {
+  canAccessChannel,
+  createRequireWorkspaceMember,
+  hasRole,
+  replyIfTimedOut,
+} from "../authz/index.js";
 import { withTenantContext } from "../security/rls-context.js";
 import { processMediaAttachment } from "./media-processor.js";
 import {
@@ -460,14 +465,14 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           pool,
           { workspaceId: validWorkspaceId, userId: sessionPrincipal.userId },
           async (_tx, client) => {
-            const memberRes = await client.query<{ role: string }>(
+            const memberRes = await client.query<{ role: WorkspaceRole }>(
               `SELECT role FROM workspace_members
                WHERE workspace_id = $1 AND user_id = $2
                LIMIT 1`,
               [validWorkspaceId, sessionPrincipal.userId],
             );
             const role = memberRes.rows[0]?.role;
-            if (role !== "admin") {
+            if (!hasRole(role, "admin")) {
               return false;
             }
             const wsExportRes = await client.query<{ id: string }>(
@@ -503,7 +508,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
           pool,
           { workspaceId: prefixWorkspaceId, userId: sessionPrincipal.userId },
           async (_tx, client) => {
-            const memberRes = await client.query<{ role: "admin" | "member" }>(
+            const memberRes = await client.query<{ role: WorkspaceRole }>(
               `SELECT role FROM workspace_members
                WHERE workspace_id = $1 AND user_id = $2
                LIMIT 1`,

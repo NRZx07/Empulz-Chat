@@ -96,8 +96,6 @@ export const serverEnvSchema = z
     DATABASE_MIGRATION_URL: postgresUrl.optional(),
     VALKEY_URL: valkeyUrl.optional().default("redis://localhost:6379"),
     AUTO_VERIFY_EMAIL: booleanFlag,
-    LOGIN_DEMO_ENABLED: booleanFlag, // LOGIN-DEMO (removable)
-    LOGIN_DEMO_ALLOW_PRODUCTION: booleanFlag, // LOGIN-DEMO (removable)
     JWT_ACCESS_SECRET: jwtSecretSchema,
     JWT_REFRESH_SECRET: jwtSecretSchema,
     APP_ENCRYPTION_KEY: appEncryptionKeySchema,
@@ -128,7 +126,11 @@ export const serverEnvSchema = z
     SENTRY_DSN: optionalNonEmptyString,
     GIPHY_API_KEY: optionalNonEmptyString,
     TENOR_API_KEY: optionalNonEmptyString,
-    SUPERADMIN_EMAIL: optionalNonEmptyString,
+    TEAM_CODE_TECH: optionalNonEmptyString,
+    TEAM_CODE_SALES: optionalNonEmptyString,
+    TEAM_CODE_GENERAL: optionalNonEmptyString,
+    TEAM_CODE_SUPERADMIN: optionalNonEmptyString,
+    SUPERADMIN_EMAILS: optionalNonEmptyString,
     OPENAI_API_KEY: optionalNonEmptyString,
     AI_API_KEY: optionalNonEmptyString,
     STORAGE_DRIVER: z.preprocess(
@@ -155,20 +157,6 @@ export const serverEnvSchema = z
     message: "AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production",
     path: ["AUTO_VERIFY_EMAIL"],
   })
-  // LOGIN-DEMO (removable)
-  .refine(
-    (data) =>
-      !(
-        data.NODE_ENV === "production" &&
-        data.LOGIN_DEMO_ENABLED &&
-        !data.LOGIN_DEMO_ALLOW_PRODUCTION
-      ),
-    {
-      message:
-        "LOGIN_DEMO_ENABLED cannot be enabled when NODE_ENV is production unless LOGIN_DEMO_ALLOW_PRODUCTION=true",
-      path: ["LOGIN_DEMO_ENABLED"],
-    },
-  )
   .refine(
     (data) =>
       data.STORAGE_DRIVER !== "s3" ||
@@ -207,6 +195,67 @@ export const serverEnvSchema = z
       path: ["APP_ENCRYPTION_KEY"],
     },
   )
+  .superRefine((data, ctx) => {
+    const codeEntries: Array<
+      [
+        keyof Pick<
+          typeof data,
+          "TEAM_CODE_TECH" | "TEAM_CODE_SALES" | "TEAM_CODE_GENERAL" | "TEAM_CODE_SUPERADMIN"
+        >,
+        string | undefined,
+      ]
+    > = [
+      ["TEAM_CODE_TECH", data.TEAM_CODE_TECH],
+      ["TEAM_CODE_SALES", data.TEAM_CODE_SALES],
+      ["TEAM_CODE_GENERAL", data.TEAM_CODE_GENERAL],
+      ["TEAM_CODE_SUPERADMIN", data.TEAM_CODE_SUPERADMIN],
+    ];
+
+    const seen = new Map<string, string>();
+    for (const [key, raw] of codeEntries) {
+      if (!raw) continue;
+      const normalized = raw.replace(/\s+/g, "").toLowerCase();
+      if (normalized.length < 7) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} must be at least 7 characters`,
+        });
+      }
+      const existing = seen.get(normalized);
+      if (existing) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} must be different from ${existing}`,
+        });
+      } else {
+        seen.set(normalized, key);
+      }
+    }
+
+    if (data.SUPERADMIN_EMAILS) {
+      const emails = data.SUPERADMIN_EMAILS.split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+      if (emails.length > 4) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["SUPERADMIN_EMAILS"],
+          message: "SUPERADMIN_EMAILS supports at most 4 email addresses",
+        });
+      }
+      for (const email of emails) {
+        if (!z.string().email().safeParse(email).success) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["SUPERADMIN_EMAILS"],
+            message: `Invalid email in SUPERADMIN_EMAILS: ${email}`,
+          });
+        }
+      }
+    }
+  })
   .transform((data) => ({
     ...data,
     PORT: data.PORT ?? (data.NODE_ENV === "production" ? 3000 : 4000),

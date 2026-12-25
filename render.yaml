@@ -55,10 +55,6 @@ services:
         sync: false
       - key: S3_SECRET_ACCESS_KEY
         sync: false
-      - key: LOGIN_DEMO_ENABLED
-        sync: false
-      - key: LOGIN_DEMO_ALLOW_PRODUCTION
-        sync: false
       - key: AUTO_VERIFY_EMAIL
         sync: false
 

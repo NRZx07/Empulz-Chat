@@ -91,9 +91,6 @@ describe("Two-Factor Authentication UI", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
-        if (url === "/api/v1/login-demo/status") {
-          return makeJsonResponse({ error: { code: "NOT_FOUND" } }, 404);
-        }
         if (url === "/api/v1/auth/login" && init?.method === "POST") {
           return makeJsonResponse({ mfaRequired: true, mfaTicket: "mfa-ticket-jwt" });
         }

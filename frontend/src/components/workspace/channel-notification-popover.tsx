@@ -113,13 +113,11 @@ export function ChannelNotificationPopover({
         data-testid="channel-notification-bell"
         onClick={() => setOpen((v) => !v)}
         aria-label={isMuted ? "Channel notifications muted" : "Channel notification preferences"}
+        title={isMuted ? "Alerts (muted)" : "Alerts"}
         aria-expanded={open}
         className="relative gap-1.5 text-xs"
       >
-        <span className="@min-[640px]:hidden">
-          {isMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-        </span>
-        <span className="hidden @min-[640px]:inline">{isMuted ? "Muted" : "Alerts"}</span>
+        {isMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
         {pref.level !== "all" && (
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
         )}

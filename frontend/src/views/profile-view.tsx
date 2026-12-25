@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { displayNameSchema } from "@empulz/shared";
 import { useAuthStore, type AuthUser } from "../stores/auth";
+import { useSkinStore } from "../stores/skin";
 import { useThemeStore, type Theme } from "../stores/theme";
 import { SETTINGS_CARD_CLASS } from "../components/settings/settings-styles";
 import { apiClient } from "../lib/api-client";
@@ -40,6 +41,8 @@ export function ProfileView() {
   const setUser = useAuthStore((s) => s.setUser);
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const skin = useSkinStore((s) => s.skin);
+  const openThemePicker = useSkinStore((s) => s.openPicker);
 
   const [displayName, setDisplayName] = useState(user?.displayName || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -263,6 +266,21 @@ export function ProfileView() {
                 </button>
               );
             })}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+            <p className="text-sm text-[var(--text-secondary)]">
+              Site theme:{" "}
+              <span className="font-semibold text-text">
+                {skin === "newyear" ? "New Year Theme" : "Default Theme"}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={openThemePicker}
+              className="glass-chip min-h-10 cursor-pointer rounded-full px-4 text-sm font-semibold hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              Change theme
+            </button>
           </div>
         </section>
 

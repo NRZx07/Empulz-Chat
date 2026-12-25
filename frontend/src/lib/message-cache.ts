@@ -183,6 +183,59 @@ function withMaxSeq(cache: ChannelMessageCache, extraSeq?: number): ChannelMessa
   return lastSeenSeq !== undefined ? { ...cache, lastSeenSeq } : cache;
 }
 
+export function reconcileFetchedCache(
+  snapshot: ChannelMessageCache | undefined,
+  latest: ChannelMessageCache | undefined,
+  fetched: ChannelMessageCache,
+): ChannelMessageCache {
+  if (latest === undefined || latest === snapshot) {
+    return fetched;
+  }
+
+  const snapshotConfirmedById = new Map<string, CachedMessage>();
+  if (snapshot) {
+    for (const msg of snapshot.messages) {
+      if (msg.optimisticStatus !== "pending" && msg.optimisticStatus !== "failed") {
+        snapshotConfirmedById.set(msg.id, msg);
+      }
+    }
+  }
+
+  const confirmedById = new Map<string, CachedMessage>();
+  for (const msg of fetched.messages) {
+    if (msg.optimisticStatus !== "pending" && msg.optimisticStatus !== "failed") {
+      confirmedById.set(msg.id, msg);
+    }
+  }
+
+  for (const msg of latest.messages) {
+    if (msg.optimisticStatus !== "pending" && msg.optimisticStatus !== "failed") {
+      if (snapshotConfirmedById.get(msg.id) !== msg) {
+        confirmedById.set(msg.id, msg);
+      }
+    }
+  }
+
+  const confirmedClientIds = new Set<string>();
+  for (const msg of confirmedById.values()) {
+    if (msg.clientMsgId) {
+      confirmedClientIds.add(msg.clientMsgId);
+    }
+  }
+
+  const unresolved: CachedMessage[] = [];
+  for (const msg of latest.messages) {
+    if (msg.optimisticStatus === "pending" || msg.optimisticStatus === "failed") {
+      if (!msg.clientMsgId || !confirmedClientIds.has(msg.clientMsgId)) {
+        unresolved.push(msg);
+      }
+    }
+  }
+
+  const nextMessages = sortAndPartition([...confirmedById.values(), ...unresolved]);
+  return withMaxSeq({ ...fetched, messages: nextMessages }, latest.lastSeenSeq);
+}
+
 export function mergePage(
   existing: ChannelMessageCache | undefined,
   incomingMessages: MessageDto[],

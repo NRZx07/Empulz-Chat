@@ -17,14 +17,14 @@ export function ThemeToggle() {
       size="sm"
       onClick={handleToggle}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-      className="gap-2"
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      className="h-8 w-8 px-0"
     >
       {isDark ? (
         <Sun className="h-4 w-4 text-primary" aria-hidden="true" />
       ) : (
         <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
       )}
-      <span>{isDark ? "Dark" : "Light"}</span>
     </Button>
   );
 }

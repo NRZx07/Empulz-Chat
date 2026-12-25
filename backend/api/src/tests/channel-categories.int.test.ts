@@ -81,6 +81,7 @@ describe("Phase 10.1 Channel Categories, Announcement Channels & Slow Mode Integ
   async function createWorkspaceWithMember() {
     const owner = await signupUser("owner@cat.test", "Owner");
     const member = await signupUser("member@cat.test", "Member");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

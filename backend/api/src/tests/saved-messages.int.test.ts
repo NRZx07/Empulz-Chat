@@ -105,6 +105,7 @@ describe("Phase 11.1 Saved Messages & Message Reminders Integration Tests", () =
   it("saves, paginates with keyset cursor, unsaves messages, and isolates per-user saved items", async () => {
     const alice = await signupUser("alice@saved.test", "Alice");
     const bob = await signupUser("bob@saved.test", "Bob");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -196,6 +197,7 @@ describe("Phase 11.1 Saved Messages & Message Reminders Integration Tests", () =
 
   it("schedules delayed reminders, cancels pending reminders, and delivers reminder_due events", async () => {
     const alice = await signupUser("alice@remind.test", "Alice");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

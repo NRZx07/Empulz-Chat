@@ -37,6 +37,7 @@ function Slot({
   h,
   className = "",
   style,
+  depth,
   children,
 }: {
   x: number;
@@ -45,10 +46,13 @@ function Slot({
   h?: number;
   className?: string;
   style?: CSSProperties;
+  /** How far it moves with the mouse, in px */
+  depth?: number;
   children?: ReactNode;
 }) {
   return (
     <div
+      data-depth={depth}
       className={`absolute ${className}`}
       style={{ left: x, top: y, width: w, height: h, ...style }}
     >
@@ -309,6 +313,7 @@ export function LandingArt() {
         y={113.89}
         w={688.995}
         h={388.134}
+        depth={-9}
         style={{
           maskImage: `url("${ASSETS.maskCharactersLanding}")`,
           maskPosition: "-11.483px -22.966px",
@@ -340,6 +345,7 @@ export function LandingArt() {
         h={51.675}
         className="floating -rotate-13 rounded-[13.78px] bg-[#7b3fe4] text-white drop-shadow-[0_9.187px_9.187px_#5a1e0033]"
         style={float(-9, 2.8)}
+        depth={26}
       >
         <Text x={13.78} y={8.61} size={22.737} face="font-poppins">
           @Team
@@ -355,6 +361,7 @@ export function LandingArt() {
         h={53.971}
         className="floating -rotate-10 rounded-[13.78px] bg-[#ff7a0f] text-white drop-shadow-[0_9.187px_9.187px_#5a1e0033]"
         style={float(-11, 3.4)}
+        depth={34}
       >
         <Text x={14.93} y={9.19} size={23.541} face="font-poppins">
           Let's sync!
@@ -370,6 +377,7 @@ export function LandingArt() {
         h={57.416}
         className="floating rotate-7"
         style={float(-8, 2.4)}
+        depth={-30}
       >
         <Icon x={-18.373} y={-9.187} file={ASSETS.bubbleChartLanding} />
       </Slot>
@@ -386,12 +394,13 @@ export function LandingArt() {
           h={h}
           className="rounded-[4.593px] bg-[#ff8a00]"
           style={{ rotate: `${rotate}deg` }}
+          depth={18}
         />
       ))}
-      <div className="floating" style={float(-7, 4.6)}>
+      <div className="floating" style={float(-7, 4.6)} data-depth={14}>
         <Tablet />
       </div>
-      <div className="floating" style={float(9, 3.8)}>
+      <div className="floating" style={float(9, 3.8)} data-depth={-12}>
         <Phone />
       </div>
     </div>

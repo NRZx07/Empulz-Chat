@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 interface EmojiEntry {
   emoji: string;
@@ -81,7 +81,20 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [search, setSearch] = useState("");
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+
+  // Close on a click anywhere else. The button that opened the picker toggles it by itself.
+  useEffect(() => {
+    const handlePointerDown = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (pickerRef.current?.contains(target) || target.closest("[data-emoji-toggle]")) return;
+      onClose();
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [onClose]);
 
   const visibleEmojis = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -131,6 +144,7 @@ export function EmojiPicker({ onSelect, onClose, align = "right" }: EmojiPickerP
 
   return (
     <div
+      ref={pickerRef}
       role="dialog"
       aria-label="Emoji picker"
       onKeyDown={(e) => {

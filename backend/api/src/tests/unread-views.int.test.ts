@@ -80,6 +80,7 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
     const alice = await signupUser("unread-alice@example.com", "Alice Owner");
     const bob = await signupUser("unread-bob@example.com", "Bob Member");
     const outsider = await signupUser("unread-outsider@example.com", "Outsider");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.userId]);
 
     // Create Workspace A (Alice owner, Bob member) and Workspace B (Outsider)
     const wsARes = await app.inject({
@@ -97,6 +98,8 @@ describe("Unread Views, Mentions & Reactions, and Mark as Unread Integration Tes
        VALUES ($1, $2, 'member', now())`,
       [wsA, bob.userId],
     );
+
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [outsider.userId]);
 
     const wsBRes = await app.inject({
       method: "POST",

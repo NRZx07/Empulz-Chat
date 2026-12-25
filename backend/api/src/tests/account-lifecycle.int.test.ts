@@ -121,6 +121,7 @@ describe("Phase 9 Account Lifecycle & GDPR Data Export Integration Tests", () =>
 
   it("queues GDPR data export (rate-limited 1/hour), generates downloadable JSON archive, and enforces 24h expiry", async () => {
     const alice = await signupUser("alice@example.com", "Alice GDPR");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [alice.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -276,6 +277,7 @@ describe("Phase 9 Account Lifecycle & GDPR Data Export Integration Tests", () =>
     const { accessToken: tokenB } = loginBRes.json() as { accessToken: string };
 
     // Create workspace, invite/join teammate, and post a message as victim
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [victim.user.id]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

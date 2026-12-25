@@ -116,6 +116,7 @@ describe("Messages Backend Integration Tests (DC-3a)", () => {
     const owner = await createTestUser("owner@msg.test", "Owner One");
     const member = await createTestUser("member@msg.test", "Member Two");
     const outsider = await createTestUser("outsider@msg.test", "Outsider Three");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
 
     const wsRes = await app.inject({
       method: "POST",

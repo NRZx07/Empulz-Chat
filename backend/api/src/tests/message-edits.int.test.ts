@@ -82,6 +82,7 @@ describe("Message Edit History Integration Tests", () => {
     const author = await signupUser("edit-author@example.com", "Edit Author");
     const peer = await signupUser("edit-peer@example.com", "Edit Peer");
     const outsider = await signupUser("edit-outsider@example.com", "Edit Outsider");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -93,6 +94,7 @@ describe("Message Edit History Integration Tests", () => {
     expect(wsRes.statusCode).toBe(201);
     const workspaceId = (wsRes.json() as { workspace: { id: string } }).workspace.id;
 
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [outsider.userId]);
     const wsOtherRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

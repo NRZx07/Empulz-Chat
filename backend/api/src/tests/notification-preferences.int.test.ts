@@ -78,7 +78,8 @@ describe("Phase 12.2 Channel Notification Preferences & DND Integration Tests", 
       },
     });
     expect(signupRes.statusCode).toBe(201);
-    const { accessToken } = signupRes.json<{ accessToken: string }>();
+    const { accessToken, user } = signupRes.json<{ accessToken: string; user: { id: string } }>();
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

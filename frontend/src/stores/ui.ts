@@ -8,6 +8,19 @@ export interface ToastMessage {
   onAction?: () => void;
 }
 
+export interface MessagePopup {
+  id: string;
+  workspaceId: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  /** "#general" for a channel, null for a direct message. */
+  channelLabel: string | null;
+  preview: string;
+}
+
+const MAX_MESSAGE_POPUPS = 3;
+
 export type MainNavFilter = "channel" | "unreads" | "mentions" | "meetings";
 
 export interface UiState {
@@ -24,6 +37,7 @@ export interface UiState {
   mutedChannelIds: Record<string, boolean>;
   highlightedMessageId: string | null;
   toast: ToastMessage | null;
+  messagePopups: MessagePopup[];
   /**
    * Pending invite token held in memory ONLY so unauthenticated users arriving at
    * /invite#t=<token> retain the token across /login?next=/invite -> /invite.
@@ -57,6 +71,9 @@ export interface UiState {
     action?: { label: string; onAction: () => void },
   ) => void;
   dismissToast: () => void;
+  addMessagePopup: (popup: MessagePopup) => void;
+  dismissMessagePopup: (id: string) => void;
+  clearMessagePopups: () => void;
   setPendingInviteToken: (token: string | null) => void;
   clearPendingInviteToken: () => void;
 }
@@ -78,6 +95,7 @@ export const useUiStore = create<UiState>((set) => ({
   mutedChannelIds: {},
   highlightedMessageId: null,
   toast: null,
+  messagePopups: [],
   pendingInviteToken: null,
 
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
@@ -205,6 +223,16 @@ export const useUiStore = create<UiState>((set) => ({
     }),
 
   dismissToast: () => set({ toast: null }),
+
+  addMessagePopup: (popup) =>
+    set((s) => ({
+      messagePopups: [...s.messagePopups.filter((p) => p.id !== popup.id), popup].slice(
+        -MAX_MESSAGE_POPUPS,
+      ),
+    })),
+  dismissMessagePopup: (id) =>
+    set((s) => ({ messagePopups: s.messagePopups.filter((p) => p.id !== id) })),
+  clearMessagePopups: () => set({ messagePopups: [] }),
 
   setPendingInviteToken: (token) => set({ pendingInviteToken: token }),
   clearPendingInviteToken: () => set({ pendingInviteToken: null }),

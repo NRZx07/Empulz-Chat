@@ -58,7 +58,7 @@
     zoom: calc(tan(atan2(100cqw, 1300px)));
   }
 
-  /* Shared app widgets (alerts, Test Login, password meter) follow the scale of the auth card. */
+  /* Shared app widgets (alerts, password meter) follow the scale of the auth card. */
   .auth-scaled {
     zoom: 1;
   }

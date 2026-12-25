@@ -19,8 +19,8 @@ import {
   readyResponseSchema,
 } from "./openapi.js";
 import { authRoutes } from "./auth/routes.js";
-import { loginDemoRoutes } from "./login-demo/routes.js"; // LOGIN-DEMO (removable)
 import { workspaceRoutes } from "./workspaces/routes.js";
+import { teamCodeRoutes } from "./workspaces/team-codes-routes.js";
 import { roleRoutes } from "./roles/routes.js";
 import { channelRoutes } from "./channels/routes.js";
 import { groupDmRoutes } from "./channels/group-dm-routes.js";
@@ -140,11 +140,7 @@ export interface GoogleOAuthClient {
 export interface AppDependencies {
   db: DatabaseDependency;
   valkey: ValkeyDependency;
-  config: Omit<ServerEnv, "LOGIN_DEMO_ENABLED" | "LOGIN_DEMO_ALLOW_PRODUCTION"> & {
-    // LOGIN-DEMO (removable)
-    LOGIN_DEMO_ENABLED?: boolean; // LOGIN-DEMO (removable)
-    LOGIN_DEMO_ALLOW_PRODUCTION?: boolean; // LOGIN-DEMO (removable)
-  }; // LOGIN-DEMO (removable)
+  config: ServerEnv;
   dummyVerifyPassword?: (password?: string) => Promise<void>;
   unfurlDispatcher?: UnfurlDispatcher;
   emailDispatcher?: EmailDispatcher;
@@ -200,6 +196,8 @@ export const DEFAULT_LOG_REDACT_PATHS = [
   "token",
   "*.token",
   "req.query.code",
+  "req.body.code",
+  "body.code",
   "access_token",
   "refresh_token",
   "accessToken",
@@ -283,16 +281,6 @@ export async function buildApp(
   if (deps.config.NODE_ENV === "production" && deps.config.AUTO_VERIFY_EMAIL) {
     throw new Error("AUTO_VERIFY_EMAIL cannot be enabled when NODE_ENV is production");
   }
-  // LOGIN-DEMO (removable)
-  if (
-    deps.config.NODE_ENV === "production" &&
-    deps.config.LOGIN_DEMO_ENABLED &&
-    !deps.config.LOGIN_DEMO_ALLOW_PRODUCTION
-  ) {
-    throw new Error(
-      "LOGIN_DEMO_ENABLED cannot be enabled when NODE_ENV is production unless LOGIN_DEMO_ALLOW_PRODUCTION=true",
-    );
-  }
 
   const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -306,6 +294,7 @@ export async function buildApp(
 
   const app = fastify({
     requestIdHeader: "x-request-id",
+    routerOptions: { maxParamLength: 512 },
     genReqId: (req) => {
       const incoming = req.headers["x-request-id"];
       return typeof incoming === "string" && incoming.length > 0 ? incoming : crypto.randomUUID();
@@ -640,9 +629,7 @@ export async function buildApp(
     });
   });
 
-  const SUPERADMIN_EMAIL = deps.config.SUPERADMIN_EMAIL;
-
-const hasRealValkeyClient =
+  const hasRealValkeyClient =
     typeof (deps.valkey as Partial<Redis>).duplicate === "function" &&
     !(deps.valkey as { isInMemoryShim?: boolean }).isInMemoryShim;
   const ownedUnfurlDispatcher =
@@ -698,13 +685,12 @@ const hasRealValkeyClient =
 
   // Auth, Workspace, Channel, Message & Integration routes mounted under /api/v1
   await app.register(authRoutes, { prefix: "/api/v1", deps: effectiveDeps });
-  if (effectiveDeps.config.LOGIN_DEMO_ENABLED)
-    await app.register(loginDemoRoutes, { prefix: "/api/v1", deps: effectiveDeps }); // LOGIN-DEMO (removable)
   await app.register(workspaceRoutes, {
     prefix: "/api/v1",
     deps: effectiveDeps,
     now: options?.wsOptions?.now,
   });
+  await app.register(teamCodeRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(roleRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(channelRoutes, { prefix: "/api/v1", deps: effectiveDeps });
   await app.register(groupDmRoutes, { prefix: "/api/v1", deps: effectiveDeps });

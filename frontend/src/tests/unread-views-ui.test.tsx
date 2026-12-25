@@ -148,8 +148,8 @@ describe("Unread views, divider, jump to first unread, and mark as unread UI", (
     fireEvent.click(jumpBtn);
     expect(scrollIntoViewMock).toHaveBeenCalled();
 
-    const markUnreadButtons = screen.getAllByRole("button", { name: "Mark as unread" });
-    fireEvent.click(markUnreadButtons[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[0]!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as unread" }));
     expect(onMarkUnread).toHaveBeenCalledWith(messages[0]);
   });
 

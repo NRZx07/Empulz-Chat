@@ -84,7 +84,11 @@ describe("Phase 15 Onboarding Checklist Integration Tests", () => {
       },
     });
     expect(signupRes.statusCode).toBe(201);
-    const { accessToken } = signupRes.json() as { accessToken: string };
+    const { accessToken, user } = signupRes.json() as {
+      accessToken: string;
+      user: { id: string };
+    };
+    await adminPool.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

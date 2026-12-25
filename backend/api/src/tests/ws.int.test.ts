@@ -205,6 +205,7 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
     const owner = await createTestUser("ws-owner@example.com", "WS Owner");
     const member = await createTestUser("ws-member@example.com", "WS Member");
     const outsider = await createTestUser("ws-outsider@example.com", "WS Outsider");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -313,6 +314,7 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
   it("subscribe non-member workspace -> error frame + receives nothing; tenant isolation between A and B", async () => {
     const { owner, outsider, workspaceId, generalId } = await setupWorkspaceUsers();
     const ownerB = await createTestUser("owner-b@example.com", "Owner B");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerB.userId]);
     const wsBRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -568,6 +570,7 @@ describe("WebSocket Gateway Integration Tests (DC-3b)", () => {
 
     try {
       // 1. Create workspace (#general owner auto-join)
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
       const wsRes = await app.inject({
         method: "POST",
         url: "/api/v1/workspaces",

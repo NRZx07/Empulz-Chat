@@ -15,6 +15,7 @@ export const users = pgTable("users", {
   displayName: varchar("display_name", { length: 128 }).notNull(),
   avatarUrl: text("avatar_url"),
   totpEnabled: boolean("totp_enabled").default(false).notNull(),
+  isSuperAdmin: boolean("is_super_admin").default(false).notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 });

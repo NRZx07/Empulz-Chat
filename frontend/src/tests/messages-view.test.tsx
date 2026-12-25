@@ -305,14 +305,16 @@ describe("DC-3c Web Messaging UI Tests", () => {
       }),
     );
 
-    // Member cannot delete Bob's message
+    // Member can only delete Bob's message from their own view
     const { unmount } = renderChannelArea({ myRole: "member" });
     expect(await screen.findByText("Bob message")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /delete message/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /delete message/i }));
+    expect(screen.getByRole("menuitem", { name: "Delete from me" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete from everyone" })).toBeNull();
 
     // Reaction optimistic + rollback on 500
-    const reactBtn = screen.getByRole("button", { name: /react with 👍/i });
-    fireEvent.click(reactBtn);
+    fireEvent.click(screen.getByRole("button", { name: /add reaction/i }));
+    fireEvent.click(screen.getByRole("button", { name: /emoji thumbsup like/i }));
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: /reaction 👍 count 1/i }),
@@ -321,11 +323,13 @@ describe("DC-3c Web Messaging UI Tests", () => {
     expect(useUiStore.getState().toast?.variant).toBe("error");
     unmount();
 
-    // Admin CAN see delete button on Bob's message
+    // Admin CAN delete Bob's message for everyone
     queryClient.clear();
     renderChannelArea({ myRole: "admin" });
     expect(await screen.findByText("Bob message")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /delete message/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /delete message/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete from everyone" }));
+    expect(await screen.findByRole("button", { name: "Confirm delete" })).toBeInTheDocument();
   });
 
   it("triggers after= catch-up when reconnectSeq increments", async () => {

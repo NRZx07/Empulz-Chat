@@ -298,6 +298,28 @@ export async function markMessageUnread(
   });
 }
 
+export interface MessageReceiptUserDto {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: "superadmin" | "admin" | "member";
+}
+
+export interface MessageReceiptsResponse {
+  readBy: MessageReceiptUserDto[];
+  notReadBy: MessageReceiptUserDto[];
+}
+
+export async function getMessageReceipts(
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+): Promise<MessageReceiptsResponse> {
+  return apiClient<MessageReceiptsResponse>(
+    `/workspaces/${workspaceId}/channels/${channelId}/messages/${messageId}/receipts`,
+  );
+}
+
 export interface UnreadChannelItemDto {
   channelId: string;
   channelName: string | null;

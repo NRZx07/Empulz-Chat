@@ -16,6 +16,7 @@ export const workspaceMembers = pgTable(
       .notNull(),
     // TEMPORARY: Demo Cut role column (replaced by roles + member_roles in Phase 2)
     role: text("role").default("member").notNull(),
+    team: text("team"),
     isGuest: boolean("is_guest").default(false).notNull(),
     guestExpiresAt: timestamp("guest_expires_at", { withTimezone: true, mode: "date" }),
     statusText: text("status_text"),

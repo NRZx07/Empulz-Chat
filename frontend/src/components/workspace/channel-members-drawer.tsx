@@ -214,7 +214,7 @@ export function ChannelMembersDrawer({
                 displayName: member.displayName,
               })
             }
-            className="h-7 w-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-danger hover:bg-[var(--status-danger-soft)]"
+            className="h-7 w-7 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100 text-[var(--text-muted)] hover:text-danger hover:bg-[var(--status-danger-soft)]"
           >
             <UserMinus className="h-3.5 w-3.5" />
           </Button>

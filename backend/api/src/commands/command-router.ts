@@ -231,7 +231,8 @@ export async function executeSlashCommand(params: {
           `UPDATE workspace_members
            SET custom_status_emoji = $3,
                custom_status_text = $4,
-               custom_status_source = 'manual'
+               custom_status_source = 'manual',
+               custom_status_expires_at = NULL
            WHERE workspace_id = $1 AND user_id = $2`,
           [params.workspaceId, params.userId, emoji, statusText],
         );

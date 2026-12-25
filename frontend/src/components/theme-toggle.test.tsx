@@ -20,15 +20,13 @@ describe("ThemeToggle Component", () => {
     render(<ThemeToggle />);
     const button = screen.getByRole("button", { name: /switch to dark mode/i });
 
-    expect(screen.getByText("Light")).toBeInTheDocument();
+    expect(button).toHaveTextContent("");
 
     fireEvent.click(button);
-    expect(screen.getByText("Dark")).toBeInTheDocument();
     expect(useThemeStore.getState().theme).toBe("dark");
     expect(screen.getByRole("button", { name: /switch to light mode/i })).toBeInTheDocument();
 
     fireEvent.click(button);
-    expect(screen.getByText("Light")).toBeInTheDocument();
     expect(useThemeStore.getState().theme).toBe("light");
     expect(screen.getByRole("button", { name: /switch to dark mode/i })).toBeInTheDocument();
   });
@@ -42,6 +40,6 @@ describe("ThemeToggle Component", () => {
 
     // Trigger via keyboard click event (standard HTML button handles Enter and Space as click)
     fireEvent.click(button);
-    expect(screen.getByText("Dark")).toBeInTheDocument();
+    expect(useThemeStore.getState().theme).toBe("dark");
   });
 });

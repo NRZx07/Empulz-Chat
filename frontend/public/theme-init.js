@@ -8,6 +8,12 @@
     } else {
       document.documentElement.classList.remove("dark");
     }
+    // Site look picked in the theme popup (see src/stores/skin.ts)
+    if (localStorage.getItem("skin") === "newyear") {
+      document.documentElement.dataset.skin = "newyear";
+      document.documentElement.dataset.lights =
+        localStorage.getItem("skin-lights") === "off" ? "off" : "on";
+    }
   } catch (_err) {
     // Ignore storage access errors
   }

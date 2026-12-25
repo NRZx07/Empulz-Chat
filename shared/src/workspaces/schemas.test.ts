@@ -33,7 +33,7 @@ describe("Workspace Schemas", () => {
   });
 
   it("validates updateMemberRoleSchema", () => {
-    expect(updateMemberRoleSchema.safeParse({ role: "owner" }).success).toBe(true);
+    expect(updateMemberRoleSchema.safeParse({ role: "owner" }).success).toBe(false);
     expect(updateMemberRoleSchema.safeParse({ role: "admin" }).success).toBe(true);
     expect(updateMemberRoleSchema.safeParse({ role: "member" }).success).toBe(true);
     expect(updateMemberRoleSchema.safeParse({ role: "superadmin" }).success).toBe(false);
@@ -47,6 +47,9 @@ describe("Workspace Schemas", () => {
       "admin",
     );
     expect(() => createWorkspaceInviteSchema.parse({ email: "a@b.com", role: "owner" })).toThrow();
+    expect(() =>
+      createWorkspaceInviteSchema.parse({ email: "a@b.com", role: "superadmin" }),
+    ).toThrow();
 
     const job = workspaceInviteJobSchema.parse({
       type: "workspace_invite",

@@ -291,7 +291,7 @@ export function TodaySummaryCard({
           </button>
         </div>
       ) : (
-        <div className="glass-card rounded-[var(--radius-card)] shadow-[var(--shadow-md)] p-4">
+        <div className="glass-card today-card rounded-[var(--radius-card)] shadow-[var(--shadow-md)] p-4">
           <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--border-hairline)]">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-display italic font-bold text-[16px] text-text truncate">

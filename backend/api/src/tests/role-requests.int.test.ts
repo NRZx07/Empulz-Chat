@@ -78,6 +78,7 @@ describe("Phase 10.2 Role Requests Moderation Queue & Role Mentions Integration 
     const owner = await signupUser("owner@roles.test", "Owner");
     const alice = await signupUser("alice@roles.test", "Alice");
     const bob = await signupUser("bob@roles.test", "Bob");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

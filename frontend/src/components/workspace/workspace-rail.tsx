@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Moon, Palette, Plus, Settings, Sun } from "lucide-react";
 import { createWorkspaceSchema } from "@empulz/shared";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -14,6 +14,7 @@ import {
 } from "../../lib/workspace-api";
 import { useAuthStore } from "../../stores/auth";
 import { useRealtimeStore } from "../../stores/realtime";
+import { useSkinStore } from "../../stores/skin";
 import { useThemeStore } from "../../stores/theme";
 import { useUiStore } from "../../stores/ui";
 
@@ -40,6 +41,7 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
   const realtimeStatus = useRealtimeStore((s) => s.status);
   const effectiveTheme = useThemeStore((s) => s.effectiveTheme);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const openThemePicker = useSkinStore((s) => s.openPicker);
   const setStatusModalOpen = useUiStore((s) => s.setStatusModalOpen);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -86,7 +88,7 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
     try {
       const ws = await createWorkspace(parsed.data.name);
       clearWorkspaceCache(activeWorkspaceId);
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(ws.id);
       setWsName("");
       setCreateOpen(false);
@@ -131,31 +133,54 @@ export function WorkspaceRail({ workspaces, activeWorkspaceId }: WorkspaceRailPr
           );
         })}
 
-        <button
-          ref={(el) => {
-            railRefs.current[workspaces.length] = el;
-          }}
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          onKeyDown={(e) => handleKeyDown(workspaces.length, e)}
-          aria-label="Create workspace"
-          title="Create workspace"
-          className="glass-chip h-10 w-10 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
+        {Boolean(currentUser?.isSuperAdmin) && (
+          <button
+            ref={(el) => {
+              railRefs.current[workspaces.length] = el;
+            }}
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            onKeyDown={(e) => handleKeyDown(workspaces.length, e)}
+            aria-label="Create workspace"
+            title="Create workspace"
+            className="glass-chip h-10 w-10 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
-      {/* Bottom Controls: Theme Toggle & User Presence Avatar */}
+      {/* Bottom Controls: Settings, Theme Toggle & User Presence Avatar */}
       <div className="flex flex-col items-center gap-3 pt-3">
+        <Link
+          to="/settings/profile"
+          aria-label="Profile and session settings"
+          title="Settings"
+          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <Settings className="h-4 w-4" aria-hidden="true" />
+        </Link>
+        <button
+          type="button"
+          onClick={openThemePicker}
+          aria-label="Change theme"
+          title="Change theme"
+          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+        >
+          <Palette className="h-4 w-4" aria-hidden="true" />
+        </button>
         <button
           type="button"
           onClick={() => setTheme(effectiveTheme === "dark" ? "light" : "dark")}
           aria-label={effectiveTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           title={effectiveTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          className="glass-chip h-8 px-2 rounded-full text-[11.5px] font-semibold hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+          className="glass-chip h-9 w-9 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
         >
-          {effectiveTheme === "dark" ? "Light" : "Dark"}
+          {effectiveTheme === "dark" ? (
+            <Sun className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Moon className="h-4 w-4" aria-hidden="true" />
+          )}
         </button>
 
         {currentUser && (

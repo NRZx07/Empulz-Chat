@@ -72,7 +72,11 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
         },
       });
       expect(signupRes.statusCode).toBe(201);
-      const { accessToken } = signupRes.json() as { accessToken: string };
+      const { accessToken, user } = signupRes.json() as {
+        accessToken: string;
+        user: { id: string };
+      };
+      await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
 
       const wsRes = await app.inject({
         method: "POST",
@@ -115,8 +119,8 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
     );
 
     try {
-      // Exhaust 5 signups from public client IP 203.0.113.10
-      for (let i = 1; i <= 5; i += 1) {
+      // Exhaust 20 signups from public client IP 203.0.113.10
+      for (let i = 1; i <= 20; i += 1) {
         const res = await app.inject({
           method: "POST",
           url: "/api/v1/auth/signup",
@@ -133,7 +137,7 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
         expect(res.statusCode).toBe(201);
       }
 
-      // 6th signup from 203.0.113.10 is blocked
+      // 21st signup from 203.0.113.10 is blocked
       const blockedA = await app.inject({
         method: "POST",
         url: "/api/v1/auth/signup",
@@ -142,9 +146,9 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
           "cf-connecting-ip": "203.0.113.10",
         },
         payload: {
-          email: "cf_a_6@example.com",
+          email: "cf_a_21@example.com",
           password: "ValidPassword123!",
-          displayName: "CF A 6",
+          displayName: "CF A 21",
         },
       });
       expect(blockedA.statusCode).toBe(429);
@@ -176,7 +180,7 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
     );
 
     try {
-      for (let i = 1; i <= 5; i += 1) {
+      for (let i = 1; i <= 20; i += 1) {
         const res = await app.inject({
           method: "POST",
           url: "/api/v1/auth/signup",
@@ -204,9 +208,9 @@ describe("Phase 5 Rate Limiting & Proxy IP Hardening Integration Tests", () => {
           "cf-connecting-ip": "198.51.100.99",
         },
         payload: {
-          email: "noproxy_6@example.com",
+          email: "noproxy_21@example.com",
           password: "ValidPassword123!",
-          displayName: "NoProxy 6",
+          displayName: "NoProxy 21",
         },
       });
       expect(blocked.statusCode).toBe(429);

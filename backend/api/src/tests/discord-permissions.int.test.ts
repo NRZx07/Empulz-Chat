@@ -98,6 +98,7 @@ describe("Discord-Grade Permission Bitfield & Channel Overwrites Integration Tes
     outsiderToken = outsider.token;
 
     // Create workspace as owner
+    await pool.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerId]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

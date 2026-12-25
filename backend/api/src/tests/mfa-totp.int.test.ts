@@ -10,8 +10,6 @@ import {
   getTestValkeyUrl,
   setupTestDatabase,
 } from "../db/test-setup.js";
-import { LOGIN_DEMO_ACTION_BLOCKED_CODE } from "../login-demo/guard.js";
-import { runLoginDemoSeed } from "../login-demo/seed.js";
 
 const adminUrl = getTestMigrationUrl();
 const runtimeUrl = getTestRuntimeUrl();
@@ -26,8 +24,6 @@ const baseTestConfig = {
   DATABASE_MIGRATION_URL: adminUrl,
   VALKEY_URL: testValkeyUrl,
   AUTO_VERIFY_EMAIL: true,
-  LOGIN_DEMO_ENABLED: true,
-  LOGIN_DEMO_ALLOW_PRODUCTION: false,
   JWT_ACCESS_SECRET: "k8xL9pQ2mZ4vB7cD1eF3aH5jK6nM8oP0qR2sT4uV6wX8",
   JWT_REFRESH_SECRET: "y9zB1cD3eF5gH7jK9mN1oP3qR5sT7uV9wX1yZ3aB5cD7",
   APP_ENCRYPTION_KEY: crypto.randomBytes(32).toString("base64"),
@@ -243,29 +239,6 @@ describe("TOTP 2FA & Recovery Codes Integration Tests (Migration 0030)", () => {
         totpEnabled: false,
         recoveryCodesRemaining: 0,
       });
-
-      // 9. Demo accounts are blocked from 2FA setup/enable/disable with 403 LOGIN_DEMO_ACTION_BLOCKED
-      await runLoginDemoSeed({ targetUrl: adminUrl });
-      const demoLoginRes = await app.inject({
-        method: "POST",
-        url: "/api/v1/login-demo/login",
-        remoteAddress: nextIp(),
-        headers: { origin: baseTestConfig.WEB_ORIGIN },
-        payload: { role: "owner" },
-      });
-      expect(demoLoginRes.statusCode).toBe(200);
-      const { accessToken: demoToken } = demoLoginRes.json() as { accessToken: string };
-
-      const demoSetupRes = await app.inject({
-        method: "POST",
-        url: "/api/v1/auth/mfa/totp/setup",
-        remoteAddress: nextIp(),
-        headers: authHeaders(demoToken),
-      });
-      expect(demoSetupRes.statusCode).toBe(403);
-      expect((demoSetupRes.json() as { error: { code: string } }).error.code).toBe(
-        LOGIN_DEMO_ACTION_BLOCKED_CODE,
-      );
     } finally {
       await app.close();
     }

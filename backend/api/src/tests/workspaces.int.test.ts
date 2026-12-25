@@ -66,14 +66,14 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     };
   }
 
-  async function createTestUser(email: string, displayName = "Test User") {
+  async function createTestUser(email: string, displayName = "Test User", isSuperAdmin = false) {
     const userId = crypto.randomUUID();
     const sessionId = crypto.randomUUID();
 
     await adminClient.query(
-      `INSERT INTO users (id, email, display_name, email_verified_at, created_at)
-       VALUES ($1, $2, $3, now(), now())`,
-      [userId, email, displayName],
+      `INSERT INTO users (id, email, display_name, email_verified_at, is_super_admin, created_at)
+       VALUES ($1, $2, $3, now(), $4, now())`,
+      [userId, email, displayName, isSuperAdmin],
     );
 
     const expiresAt = new Date(Date.now() + 30 * 86400000);
@@ -87,9 +87,9 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     return { userId, sessionId, token };
   }
 
-  // 1. create -> creator is owner
-  it("create -> creator is owner", async () => {
-    const user = await createTestUser("creator@example.com", "Creator");
+  // 1. create -> creator is superadmin
+  it("create -> creator is superadmin", async () => {
+    const user = await createTestUser("creator@example.com", "Creator", true);
 
     const res = await app.inject({
       method: "POST",
@@ -102,7 +102,8 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     const body = res.json();
     expect(body.workspace).toBeDefined();
     expect(body.workspace.name).toBe("Acme Corp");
-    expect(body.workspace.role).toBe("owner");
+    expect(body.workspace.role).toBe("superadmin");
+    expect(body.workspace.slug).toMatch(/^acme-corp-[a-f0-9]{8}$/);
     expect(body.workspace.id).toBeDefined();
 
     // Verify in DB under admin client
@@ -110,7 +111,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
       `SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2`,
       [body.workspace.id, user.userId],
     );
-    expect(memberRes.rows[0]?.role).toBe("owner");
+    expect(memberRes.rows[0]?.role).toBe("superadmin");
 
     // Verify audit log
     const auditRes = await adminClient.query(
@@ -123,7 +124,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 2. non-member GET workspace -> 403
   it("non-member GET workspace -> 403", async () => {
-    const owner = await createTestUser("owner-ws@example.com", "Owner");
+    const owner = await createTestUser("owner-ws@example.com", "Owner", true);
     const otherUser = await createTestUser("other-ws@example.com", "Other");
 
     const createRes = await app.inject({
@@ -163,7 +164,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 4. header/query/body workspace override ignored
   it("header/query/body workspace override ignored", async () => {
-    const user = await createTestUser("override-tester@example.com");
+    const user = await createTestUser("override-tester@example.com", "Override Tester", true);
     const fakeId = "01936b80-0000-7000-8000-111111111111";
 
     // 1. Proving body.workspaceId is ignored during workspace creation
@@ -220,8 +221,8 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 5. user A listing memberships never sees B's rows (also at SQL level under user ctx)
   it("user A listing memberships never sees B's rows (also at SQL level under user ctx)", async () => {
-    const userA = await createTestUser("user-a@example.com");
-    const userB = await createTestUser("user-b@example.com");
+    const userA = await createTestUser("user-a@example.com", "User A", true);
+    const userB = await createTestUser("user-b@example.com", "User B");
 
     const wsARes = await app.inject({
       method: "POST",
@@ -231,13 +232,15 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     });
     const wsA = wsARes.json().workspace.id;
 
-    const wsBRes = await app.inject({
-      method: "POST",
-      url: "/api/v1/workspaces",
-      headers: authed(userB.token, undefined, true),
-      payload: { name: "Workspace B" },
-    });
-    const wsB = wsBRes.json().workspace.id;
+    const wsB = crypto.randomUUID();
+    await adminClient.query(
+      `INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'Workspace B')`,
+      [wsB, `workspace-b-${wsB.slice(0, 8)}`],
+    );
+    await adminClient.query(
+      `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'admin')`,
+      [wsB, userB.userId],
+    );
 
     // API level
     const listResA = await app.inject({
@@ -260,7 +263,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 6. member cannot create invite (403)
   it("member cannot create invite (403)", async () => {
-    const owner = await createTestUser("ws-owner@example.com");
+    const owner = await createTestUser("ws-owner@example.com", "Owner", true);
     const member = await createTestUser("regular-member@example.com");
 
     const wsRes = await app.inject({
@@ -291,7 +294,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 7. invite: happy path
   it("invite: happy path", async () => {
-    const owner = await createTestUser("owner-happy@example.com");
+    const owner = await createTestUser("owner-happy@example.com", "Owner", true);
     const joiner = await createTestUser("joiner-happy@example.com");
 
     const wsRes = await app.inject({
@@ -348,7 +351,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 8. invite: expired
   it("invite: expired", async () => {
-    const owner = await createTestUser("owner-expired@example.com");
+    const owner = await createTestUser("owner-expired@example.com", "Owner", true);
     const joiner = await createTestUser("joiner-expired@example.com");
 
     const wsRes = await app.inject({
@@ -382,7 +385,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 9. invite: revoked
   it("invite: revoked", async () => {
-    const owner = await createTestUser("owner-revoked@example.com");
+    const owner = await createTestUser("owner-revoked@example.com", "Owner", true);
     const joiner = await createTestUser("joiner-revoked@example.com");
 
     const wsRes = await app.inject({
@@ -424,7 +427,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 10. invite: max_uses exhausted
   it("invite: max_uses exhausted", async () => {
-    const owner = await createTestUser("owner-exhausted@example.com");
+    const owner = await createTestUser("owner-exhausted@example.com", "Owner", true);
     const joiner1 = await createTestUser("joiner1-ex@example.com");
     const joiner2 = await createTestUser("joiner2-ex@example.com");
 
@@ -466,7 +469,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 11. invite: same user twice (idempotent)
   it("invite: same user twice (idempotent)", async () => {
-    const owner = await createTestUser("owner-idem@example.com");
+    const owner = await createTestUser("owner-idem@example.com", "Owner", true);
     const joiner = await createTestUser("joiner-idem@example.com");
 
     const wsRes = await app.inject({
@@ -513,7 +516,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 12. invite: token stored hashed only (no plaintext in DB)
   it("invite: token stored hashed only (no plaintext in DB)", async () => {
-    const owner = await createTestUser("owner-hashcheck@example.com");
+    const owner = await createTestUser("owner-hashcheck@example.com", "Owner", true);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -549,7 +552,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 13. invite GUC lookup: with GUC returns exactly 1 row, without GUC returns 0, wrong hash returns 0
   it("invite GUC lookup: with GUC returns exactly 1 row, without GUC returns 0, wrong hash returns 0", async () => {
-    const owner = await createTestUser("owner-guctest@example.com");
+    const owner = await createTestUser("owner-guctest@example.com", "Owner", true);
 
     const wsRes = await app.inject({
       method: "POST",
@@ -592,9 +595,9 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     expect(wrongGucRow.length).toBe(0);
   });
 
-  // 14. admin cannot remove owner
-  it("admin cannot remove owner", async () => {
-    const owner = await createTestUser("owner-hier@example.com");
+  // 14. admin cannot remove superadmin
+  it("admin cannot remove superadmin", async () => {
+    const owner = await createTestUser("owner-hier@example.com", "Superadmin", true);
     const admin = await createTestUser("admin-hier@example.com");
 
     const wsRes = await app.inject({
@@ -625,7 +628,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 15. admin cannot remove another admin
   it("admin cannot remove another admin", async () => {
-    const owner = await createTestUser("owner-peer@example.com");
+    const owner = await createTestUser("owner-peer@example.com", "Superadmin", true);
     const admin1 = await createTestUser("admin1-peer@example.com");
     const admin2 = await createTestUser("admin2-peer@example.com");
 
@@ -654,19 +657,19 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     expect(res.json().error.code).toBe("FORBIDDEN");
   });
 
-  // 16. last owner cannot leave/demote
-  it("last owner cannot leave/demote", async () => {
-    const owner = await createTestUser("sole-owner@example.com");
+  // 16. last superadmin cannot leave/demote
+  it("last superadmin cannot leave/demote", async () => {
+    const owner = await createTestUser("sole-owner@example.com", "Superadmin", true);
 
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
       headers: authed(owner.token, undefined, true),
-      payload: { name: "Sole Owner WS" },
+      payload: { name: "Sole Superadmin WS" },
     });
     const workspaceId = wsRes.json().workspace.id;
 
-    // 1. Last owner attempts to demote self
+    // 1. Superadmin cannot be demoted via API
     const demoteRes = await app.inject({
       method: "PATCH",
       url: `/api/v1/workspaces/${workspaceId}/members/${owner.userId}`,
@@ -674,10 +677,9 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
       payload: { role: "member" },
     });
 
-    expect(demoteRes.statusCode).toBe(400);
-    expect(demoteRes.json().error.code).toBe("CANNOT_DEMOTE_LAST_OWNER");
+    expect(demoteRes.statusCode).toBe(403);
 
-    // 2. Last owner attempts to leave
+    // 2. Last superadmin attempts to leave
     const leaveRes = await app.inject({
       method: "DELETE",
       url: `/api/v1/workspaces/${workspaceId}/members/me`,
@@ -685,12 +687,12 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
     });
 
     expect(leaveRes.statusCode).toBe(400);
-    expect(leaveRes.json().error.code).toBe("CANNOT_LEAVE_AS_LAST_OWNER");
+    expect(leaveRes.json().error.code).toBe("CANNOT_LEAVE_AS_LAST_SUPERADMIN");
   });
 
-  // 17. role change only by owner
-  it("role change only by owner", async () => {
-    const owner = await createTestUser("owner-rolechange@example.com");
+  // 17. role change only by superadmin
+  it("role change only by superadmin", async () => {
+    const owner = await createTestUser("owner-rolechange@example.com", "Superadmin", true);
     const admin = await createTestUser("admin-rolechange@example.com");
     const member = await createTestUser("member-rolechange@example.com");
 
@@ -737,7 +739,7 @@ describe("Workspaces, Invites & Roles Integration Tests (DC-2a)", () => {
 
   // 18. Pub/Sub publish on remove (subscribe in test)
   it("Pub/Sub publish on remove (subscribe in test)", async () => {
-    const owner = await createTestUser("owner-pubsub@example.com");
+    const owner = await createTestUser("owner-pubsub@example.com", "Superadmin", true);
     const member = await createTestUser("member-pubsub@example.com");
 
     const wsRes = await app.inject({

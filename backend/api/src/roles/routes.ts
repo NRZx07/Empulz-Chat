@@ -2,9 +2,11 @@ import crypto from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import type { Pool } from "pg";
 import {
+  Permissions,
   channelOverwriteDtoSchema,
   createRoleRequestSchema,
   createRoleSchema,
+  parsePermissionBits,
   reviewRoleRequestSchema,
   upsertChannelOverwriteSchema,
   z,
@@ -162,6 +164,16 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
       }
 
       const body = createRoleSchema.parse(request.body);
+      const requestedBits = parsePermissionBits(body.permissionsBitwise ?? "0");
+      if ((requestedBits & Permissions.ADMINISTRATOR) !== 0n && workspaceRole !== "superadmin") {
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only superadmins can create roles with ADMINISTRATOR permission",
+            requestId: request.id,
+          },
+        });
+      }
       const roleId = crypto.randomUUID();
 
       const result = await withTenantContext(
@@ -469,11 +481,21 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             user_id: string;
             role_id: string;
             status: string;
+            permissions_bitwise: string;
+            target_workspace_role: WorkspaceRole;
           }>(
-            `SELECT id, user_id, role_id, status
-             FROM role_requests
-             WHERE id = $1 AND workspace_id = $2
-             FOR UPDATE`,
+            `SELECT rr.id,
+                    rr.user_id,
+                    rr.role_id,
+                    rr.status,
+                    r.permissions_bitwise,
+                    wm.role AS target_workspace_role
+             FROM role_requests rr
+             JOIN roles r ON r.id = rr.role_id AND r.workspace_id = rr.workspace_id
+             JOIN workspace_members wm
+               ON wm.workspace_id = rr.workspace_id AND wm.user_id = rr.user_id
+             WHERE rr.id = $1 AND rr.workspace_id = $2
+             FOR UPDATE OF rr`,
             [requestId, workspaceId],
           );
           const reqRow = reqRes.rows[0];
@@ -482,6 +504,19 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
           }
           if (reqRow.status !== "pending") {
             return { error: "ALREADY_REVIEWED" as const };
+          }
+          if (
+            reqRow.target_workspace_role === "superadmin" ||
+            (workspaceRole !== "superadmin" && reqRow.target_workspace_role !== "member")
+          ) {
+            return { error: "FORBIDDEN_TARGET_ROLE" as const };
+          }
+          if (
+            body.action === "approve" &&
+            (parsePermissionBits(reqRow.permissions_bitwise) & Permissions.ADMINISTRATOR) !== 0n &&
+            workspaceRole !== "superadmin"
+          ) {
+            return { error: "FORBIDDEN_ADMIN_ROLE" as const };
           }
 
           if (body.action === "approve") {
@@ -543,6 +578,18 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         if (result.error === "NOT_FOUND") {
           return reply.status(404).send({
             error: { code: "NOT_FOUND", message: "Role request not found", requestId: request.id },
+          });
+        }
+        if (result.error === "FORBIDDEN_TARGET_ROLE" || result.error === "FORBIDDEN_ADMIN_ROLE") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message:
+                result.error === "FORBIDDEN_ADMIN_ROLE"
+                  ? "Only superadmins can approve roles with ADMINISTRATOR permission"
+                  : "Admins can only review role requests for members",
+              requestId: request.id,
+            },
           });
         }
         return reply.status(409).send({
@@ -859,7 +906,7 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
         .object({ userId: z.string().uuid(), roleId: z.string().uuid() })
         .parse(request.params);
 
-      const evictedChannels = await withTenantContext(
+      const txOutcome = await withTenantContext(
         pool,
         { workspaceId, userId: principal.userId },
         async (_tx, client) => {
@@ -868,7 +915,26 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
             [workspaceId, targetUserId],
           );
           const targetWsRole = targetRes.rows[0]?.role;
-          if (!targetWsRole) return [];
+          if (!targetWsRole) return { error: "NOT_FOUND" as const };
+          if (
+            targetWsRole === "superadmin" ||
+            (workspaceRole !== "superadmin" && targetWsRole !== "member")
+          ) {
+            return { error: "FORBIDDEN_TARGET" as const };
+          }
+
+          const roleRes = await client.query<{ permissions_bitwise: string }>(
+            `SELECT permissions_bitwise FROM roles WHERE id = $1 AND workspace_id = $2`,
+            [roleId, workspaceId],
+          );
+          const roleRow = roleRes.rows[0];
+          if (
+            roleRow &&
+            (parsePermissionBits(roleRow.permissions_bitwise) & Permissions.ADMINISTRATOR) !== 0n &&
+            workspaceRole !== "superadmin"
+          ) {
+            return { error: "FORBIDDEN_ADMIN_ROLE" as const };
+          }
 
           const chRes = await client.query<{ id: string }>(
             `SELECT id FROM channels WHERE workspace_id = $1 AND type <> 'dm'`,
@@ -909,9 +975,29 @@ export const roleRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
               revoked.push(chId);
             }
           }
-          return revoked;
+          return { revoked };
         },
       );
+
+      if ("error" in txOutcome) {
+        if (txOutcome.error === "NOT_FOUND") {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
+          });
+        }
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message:
+              txOutcome.error === "FORBIDDEN_ADMIN_ROLE"
+                ? "Only superadmins can remove roles with ADMINISTRATOR permission"
+                : "Admins can only manage roles for members",
+            requestId: request.id,
+          },
+        });
+      }
+
+      const evictedChannels = txOutcome.revoked;
 
       for (const chId of evictedChannels) {
         await publishControlEvent(

@@ -256,6 +256,7 @@ describe("Google Calendar Integration & Sync Worker Tests (DC-6a)", () => {
   }
 
   async function createWorkspaceWithMember(owner: TestUser, member: TestUser) {
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

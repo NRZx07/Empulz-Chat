@@ -8,7 +8,6 @@ import { cancelAccountDeletion } from "../lib/auth-api";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
 import { sanitizeNext } from "../components/route-guards";
 import { AuthAlertBanner } from "../components/auth/auth-shell";
-import { LoginDemoPanel } from "../login-demo/LoginDemoPanel";
 import {
   AuthPageLayout,
   AuthSwitch,
@@ -203,7 +202,7 @@ export function LoginView() {
       }
     >
       {formError && (
-        <div className="auth-scaled shake rounded-lg bg-white/85">
+        <div className="auth-scaled shake rounded-lg bg-white/85 ny:bg-[#241c34]">
           <AuthAlertBanner message={formError.message} requestId={formError.requestId} />
         </div>
       )}
@@ -350,15 +349,11 @@ export function LoginView() {
             type="button"
             disabled={isSubmitting}
             onClick={() => void handlePasskeySignIn()}
-            className="lift flex h-11 items-center justify-center gap-[calc(11.483*var(--d))] rounded-full border border-white/90 bg-white/40 text-sm font-semi text-[#2b1b12] hover:bg-white/65 disabled:cursor-wait disabled:opacity-70 desk:h-[calc(59.713*var(--d))] desk:text-[max(12.5px,calc(17.225*var(--d)))]"
+            className="lift flex h-11 items-center justify-center gap-[calc(11.483*var(--d))] rounded-full border border-white/90 bg-white/40 text-sm font-semi text-[#2b1b12] hover:bg-white/65 disabled:cursor-wait disabled:opacity-70 desk:h-[calc(59.713*var(--d))] desk:text-[max(12.5px,calc(17.225*var(--d)))] ny:rounded-[calc(16.077*var(--d))] ny:border-white/60 ny:bg-transparent ny:text-white ny:hover:bg-white/10"
           >
-            <img src={ASSETS.iconPasskey} alt="" className="w-[calc(22.967*var(--d))]" />
+            <img src={ASSETS.iconPasskey} alt="" className="w-[calc(22.967*var(--d))] ny:hidden" />
             Sign in with Passkey
           </button>
-          {/* LOGIN-DEMO (removable): renders only when the API enables it */}
-          <div className="auth-scaled empty:hidden">
-            <LoginDemoPanel />
-          </div>
         </form>
       )}
 

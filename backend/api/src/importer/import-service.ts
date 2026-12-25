@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import type { Redis } from "ioredis";
 import type { Pool, PoolClient } from "pg";
 import { getConfig } from "../config.js";
+import { CTRL_MEMBERSHIP_CHANNEL, publishControlEvent } from "../realtime/events.js";
 import { withTenantContext } from "../security/rls-context.js";
+import { addSuperAdminsToPrivateChannelInTx } from "../workspaces/default-server.js";
 import { createStorageService, type StorageService } from "../storage/storage-service.js";
 import { parsePumbleArchive } from "./pumble-parser.js";
 import { parseSlackArchive } from "./slack-parser.js";
@@ -142,9 +144,16 @@ async function resolveOrCreateChannels(
   creatorUserId: string,
   archive: ParsedImportArchive,
   importedUserIds: string[],
-): Promise<{ channelMap: Map<string, string>; importedCount: number }> {
+): Promise<{
+  channelMap: Map<string, string>;
+  importedCount: number;
+  privateSuperAdminJoins: Array<{ channelId: string; userId: string }>;
+}> {
   const channelMap = new Map<string, string>();
-  if (archive.channels.length === 0) return { channelMap, importedCount: 0 };
+  const privateSuperAdminJoins: Array<{ channelId: string; userId: string }> = [];
+  if (archive.channels.length === 0) {
+    return { channelMap, importedCount: 0, privateSuperAdminJoins };
+  }
 
   const existingRes = await client.query<{ id: string; name: string | null }>(
     `SELECT id, LOWER(name) AS name FROM channels WHERE workspace_id = $1 AND type IN ('public', 'private')`,
@@ -175,7 +184,7 @@ async function resolveOrCreateChannels(
       channelId = inserted.rows[0]!.id;
       existingByName.set(ch.name.toLowerCase(), channelId);
 
-      // Ensure creator and imported users have membership in private channels
+      // Ensure creator, imported users, and workspace superadmins have membership in private channels
       if (ch.isPrivate) {
         const membersToAdd = Array.from(new Set([creatorUserId, ...importedUserIds]));
         for (const uid of membersToAdd) {
@@ -186,6 +195,10 @@ async function resolveOrCreateChannels(
             [workspaceId, channelId, uid],
           );
         }
+        const saIds = await addSuperAdminsToPrivateChannelInTx(client, { workspaceId, channelId });
+        for (const saId of saIds) {
+          privateSuperAdminJoins.push({ channelId, userId: saId });
+        }
       }
     }
 
@@ -193,7 +206,7 @@ async function resolveOrCreateChannels(
     importedCount++;
   }
 
-  return { channelMap, importedCount };
+  return { channelMap, importedCount, privateSuperAdminJoins };
 }
 
 /**
@@ -202,7 +215,7 @@ async function resolveOrCreateChannels(
  */
 export async function processWorkspaceImport(
   pool: Pool,
-  valkey: Pick<Redis, "get" | "set" | "getdel" | "eval">,
+  valkey: Pick<Redis, "get" | "set" | "getdel" | "eval"> & Partial<Pick<Redis, "publish">>,
   jobId: string,
   deps?: { workspaceId?: string; storageService?: StorageService },
 ): Promise<{
@@ -268,7 +281,11 @@ export async function processWorkspaceImport(
           [jobId, importedUsers],
         );
 
-        const { channelMap, importedCount: importedChannels } = await resolveOrCreateChannels(
+        const {
+          channelMap,
+          importedCount: importedChannels,
+          privateSuperAdminJoins,
+        } = await resolveOrCreateChannels(
           client,
           workspaceId,
           jobRow.created_by,
@@ -402,11 +419,31 @@ export async function processWorkspaceImport(
           [jobId, importedUsers, importedChannels, importedMessages],
         );
 
-        return { importedUsers, importedChannels, importedMessages };
+        return {
+          importedUsers,
+          importedChannels,
+          importedMessages,
+          privateSuperAdminJoins,
+        };
       },
     );
 
-    return summary;
+    if (typeof valkey.publish === "function") {
+      for (const join of summary.privateSuperAdminJoins) {
+        await publishControlEvent(valkey as Pick<Redis, "publish">, CTRL_MEMBERSHIP_CHANNEL, {
+          type: "channel.member_added",
+          workspaceId,
+          channelId: join.channelId,
+          userId: join.userId,
+        });
+      }
+    }
+
+    return {
+      importedUsers: summary.importedUsers,
+      importedChannels: summary.importedChannels,
+      importedMessages: summary.importedMessages,
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Workspace import failed";
     await withTenantContext(pool, { workspaceId }, async (_tx, client) => {

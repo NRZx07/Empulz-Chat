@@ -114,7 +114,7 @@ export function SignupView() {
       cardSubtitle="It only takes a minute to get started"
     >
       {formError && (
-        <div className="auth-scaled shake rounded-lg bg-white/85">
+        <div className="auth-scaled shake rounded-lg bg-white/85 ny:bg-[#241c34]">
           <AuthAlertBanner message={formError.message} requestId={formError.requestId} />
         </div>
       )}

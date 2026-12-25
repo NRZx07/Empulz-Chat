@@ -108,8 +108,8 @@ describe("Media Processing & SSRF-Hardened Link Unfurler Integration Tests", () 
 
     const email = `unfurl-${crypto.randomUUID()}@example.com`;
     const userRes = await pool.query<{ id: string }>(
-      `INSERT INTO users (email, display_name, password_hash, email_verified_at)
-       VALUES ($1, 'Unfurl Tester', 'hash', now())
+      `INSERT INTO users (email, display_name, password_hash, email_verified_at, is_super_admin)
+       VALUES ($1, 'Unfurl Tester', 'hash', now(), true)
        RETURNING id`,
       [email],
     );

@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
   Bookmark,
   Check,
+  Clock,
   Loader2,
   Lock,
   LogOut,
   Menu,
   MessageSquare,
   MoreHorizontal,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
@@ -29,6 +31,8 @@ import { ChannelNotificationPopover } from "./channel-notification-popover";
 import { ChannelPermissionsModal } from "./channel-permissions-modal";
 import { CatchMeUpModal } from "../ai/catch-me-up-modal";
 import { TodaySummaryCard } from "./today-summary-card";
+import { useHiddenMessagesStore } from "../../stores/hidden-messages";
+import { signOut } from "../../lib/sign-out";
 import { getAvatarTone } from "../../lib/avatar-colors";
 // import { PinnedMeetingDrawer } from "./pinned-meeting-drawer";
 import { MeetingBanner } from "../../features/meetings/MeetingBanner";
@@ -48,6 +52,7 @@ import {
   mergePage,
   messageKeys,
   pinKeys,
+  reconcileFetchedCache,
   toggleOptimisticReaction,
   type CachedMessage,
   type ChannelMessageCache,
@@ -120,6 +125,19 @@ function getInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "U";
 }
 
+const MAX_QUOTE_LENGTH = 300;
+
+/** The message as a markdown quote with an empty line under it for the answer. */
+function quoteForReply(body: string): string {
+  const text = body.trim();
+  if (!text) return "";
+  const short = text.length > MAX_QUOTE_LENGTH ? `${text.slice(0, MAX_QUOTE_LENGTH)}…` : text;
+  return `${short
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n")}\n`;
+}
+
 export function ChannelArea({
   workspaceId,
   myRole,
@@ -129,6 +147,18 @@ export function ChannelArea({
   onToggleMobileSidebar,
 }: ChannelAreaProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set by "Reply privately": the quoted message to start the direct message with
+  const privateReplyDraft =
+    (location.state as { privateReply?: { id: number; body: string } } | null)?.privateReply ??
+    null;
+  const hiddenIds = useHiddenMessagesStore((s) => s.byUser[currentUserId]);
+  const loadHiddenMessages = useHiddenMessagesStore((s) => s.ensureLoaded);
+  const hideMessage = useHiddenMessagesStore((s) => s.hide);
+  const restoreMessage = useHiddenMessagesStore((s) => s.restore);
+  useEffect(() => {
+    if (currentUserId) loadHiddenMessages(currentUserId);
+  }, [currentUserId, loadHiddenMessages]);
   const queryClient = useQueryClient();
 
   const currentUserDisplayName = useAuthStore((s) => s.user?.displayName ?? "You");
@@ -190,14 +220,22 @@ export function ChannelArea({
       ? channel.name || groupMembers.map((m) => m.displayName).join(", ") || "Group Direct Message"
       : (channel.otherUser?.displayName ?? "Direct Message")
     : channel.name;
-  const cacheKey = messageKeys.channel(workspaceId, channel.id);
+  const cacheKey = useMemo(
+    () => messageKeys.channel(workspaceId, channel.id),
+    [workspaceId, channel.id],
+  );
 
   const messagesQuery = useQuery<ChannelMessageCache>({
     queryKey: cacheKey,
     queryFn: async () => {
+      const snapshot = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
       const res = await listMessages(workspaceId, channel.id, { limit: 50 });
-      const prev = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
-      return mergePage(prev, res.messages, { hasMore: res.hasMore, replaceAll: true });
+      const merged = mergePage(snapshot, res.messages, {
+        hasMore: res.hasMore,
+        replaceAll: true,
+      });
+      const latest = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
+      return reconcileFetchedCache(snapshot, latest, merged);
     },
     enabled: !isVirtualMeetingChannel,
     retry: false,
@@ -226,11 +264,25 @@ export function ChannelArea({
       workspaceId && channel.id && channel.isMember && !isDm && !isVirtualMeetingChannel,
     ),
     retry: false,
+    // Look again just after the next message is due, so the notice goes away once it is sent.
+    refetchInterval: (query) => {
+      const dueTimes = (query.state.data ?? []).map((sm) => new Date(sm.scheduledFor).getTime());
+      if (dueTimes.length === 0) return false;
+      const untilDue = Math.min(...dueTimes) - Date.now() + 2_000;
+      return Math.min(Math.max(untilDue, 15_000), 60 * 60 * 1000);
+    },
   });
   const scheduledMessages = scheduledMessagesQuery.data ?? [];
+  const nextScheduledAt = scheduledMessages
+    .map((sm) => sm.scheduledFor)
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+  // Still in the list after its time: it was not sent yet.
+  const isScheduledLate = Boolean(
+    nextScheduledAt && new Date(nextScheduledAt).getTime() < scheduledMessagesQuery.dataUpdatedAt,
+  );
 
   const savedMessagesQuery = useQuery({
-    queryKey: workspaceKeys.savedMessages(workspaceId),
+    queryKey: [...workspaceKeys.savedMessages(workspaceId), "ids"],
     queryFn: async () => {
       try {
         return await listSavedMessages(workspaceId, null, 50);
@@ -341,7 +393,9 @@ export function ChannelArea({
         listChannelEvents,
         currentUserId,
       );
-      queryClient.setQueryData<ChannelMessageCache>(cacheKey, next);
+      queryClient.setQueryData<ChannelMessageCache>(cacheKey, (latest) =>
+        reconcileFetchedCache(current, latest, next),
+      );
     } catch {
       // Transient catch-up failure leaves existing cache intact
     }
@@ -663,6 +717,23 @@ export function ChannelArea({
   };
 
   const messageState = messagesQuery.data ?? EMPTY_MESSAGE_CACHE;
+  const visibleMessages = useMemo(() => {
+    if (!hiddenIds?.length) return messageState.messages;
+    const hidden = new Set(hiddenIds);
+    return messageState.messages.filter((m) => !hidden.has(m.id));
+  }, [hiddenIds, messageState.messages]);
+
+  const openDirectMessage = async (targetUserId: string, quote = "") => {
+    try {
+      const dm = await createOrGetDm(workspaceId, targetUserId);
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.channels(workspaceId) });
+      navigate(`/w/${workspaceId}/c/${dm.id}`, {
+        state: quote ? { privateReply: { id: Date.now(), body: quote } } : null,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not open direct message", "error");
+    }
+  };
   const memberCount = membersQuery.data?.length ?? 0;
 
   const meetingMembers = useMemo(
@@ -725,6 +796,11 @@ export function ChannelArea({
   };
 
   const noopMeetingAsync = async () => {};
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate("/login");
+  };
 
   return (
     <main
@@ -917,7 +993,7 @@ export function ChannelArea({
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 @max-[420px]:gap-1 @max-[420px]:[&_button]:px-2">
                 <Button
                   variant={pinsOpen ? "primary" : "outline"}
                   size="sm"
@@ -925,12 +1001,10 @@ export function ChannelArea({
                   onClick={togglePins}
                   className="gap-1.5 text-xs"
                   aria-label={pinsOpen ? "Close pinned messages" : "Pinned messages"}
+                  title="Pinned messages"
                   aria-pressed={pinsOpen}
                 >
-                  <span className="@min-[640px]:hidden">
-                    <Pin className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="hidden @min-[640px]:inline">Pinned</span>
+                  <Pin className="h-3.5 w-3.5" aria-hidden="true" />
                   {pinnedCount > 0 && (
                     <span
                       data-testid="channel-pins-count"
@@ -949,9 +1023,10 @@ export function ChannelArea({
                     onClick={toggleCanvas}
                     className="gap-1.5 text-xs hidden @min-[760px]:inline-flex"
                     aria-label={canvasOpen ? "Close canvas" : "Canvas"}
+                    title="Canvas"
                     aria-pressed={canvasOpen}
                   >
-                    <span>Canvas</span>
+                    <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 )}
 
@@ -963,10 +1038,9 @@ export function ChannelArea({
                     onClick={() => setCatchMeUpOpen(true)}
                     className="gap-1.5 text-xs"
                     aria-label="Catch me up"
-                    title="Summarize channel activity"
+                    title="Catch me up: summarize channel activity"
                   >
-                    <Sparkles className="h-3.5 w-3.5 @min-[640px]:hidden" />
-                    <span className="hidden @min-[640px]:inline">Catch me up</span>
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 )}
 
@@ -981,11 +1055,7 @@ export function ChannelArea({
                   aria-label="Search messages (Cmd+Shift+F)"
                   title="Search messages (⌘⇧F)"
                 >
-                  <Search className="h-3.5 w-3.5 @min-[900px]:hidden" />
-                  <span className="hidden @min-[900px]:inline">Search or jump…</span>
-                  <kbd className="hidden @min-[640px]:inline font-sans text-[11.5px] font-semibold">
-                    ⌘⇧F
-                  </kbd>
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
                 <button
@@ -1127,6 +1197,18 @@ export function ChannelArea({
                 </div>
               </div>
             )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="header-sign-out"
+              onClick={() => void handleSignOut()}
+              className="gap-1.5 text-xs shrink-0 @max-[420px]:px-2"
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
           </header>
 
           {/* Realtime status banners */}
@@ -1171,24 +1253,6 @@ export function ChannelArea({
               onUnmute={meetingController.unmute}
               onJoin={meetingController.join}
             />
-          )}
-
-          {!isVirtualMeetingChannel && scheduledMessages.length > 0 && (
-            <div className="px-6 py-1.5 bg-[var(--bg-elevated)] border-b border-[var(--border-hairline)] text-xs">
-              <div className="max-w-[760px] mx-auto flex items-center justify-between">
-                <span className="text-[var(--text-secondary)]">
-                  🕒 {scheduledMessages.length} scheduled{" "}
-                  {scheduledMessages.length === 1 ? "message" : "messages"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setScheduledManagerOpen(true)}
-                  className="text-primary hover:underline font-medium cursor-pointer"
-                >
-                  Manage
-                </button>
-              </div>
-            </div>
           )}
 
           {/* Main Message List */}
@@ -1238,8 +1302,33 @@ export function ChannelArea({
               />
               <MessageList
                 key={`list-${channel.id}`}
+                footer={
+                  nextScheduledAt ? (
+                    <button
+                      type="button"
+                      data-testid="scheduled-message-notice"
+                      onClick={() => setScheduledManagerOpen(true)}
+                      className="glass-chip inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] cursor-pointer hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="truncate">
+                        {scheduledMessages.length === 1
+                          ? "Message scheduled for "
+                          : `${scheduledMessages.length} messages scheduled, first `}
+                        {new Date(nextScheduledAt).toLocaleString([], {
+                          day: "numeric",
+                          month: "short",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                        {isScheduledLate && " (not sent yet)"}
+                      </span>
+                      <span className="shrink-0 font-semibold text-primary">Tap to view</span>
+                    </button>
+                  ) : undefined
+                }
                 workspaceId={workspaceId}
-                messages={messageState.messages}
+                messages={visibleMessages}
                 hasMore={messageState.hasMore}
                 isLoading={messagesQuery.isLoading}
                 isError={messagesQuery.isError}
@@ -1316,19 +1405,19 @@ export function ChannelArea({
                     ? (msg, input, label) => void handleScheduleReminder(msg, input, label)
                     : undefined
                 }
-                onStartDirectMessage={async (targetUserId) => {
-                  try {
-                    const dm = await createOrGetDm(workspaceId, targetUserId);
-                    await queryClient.invalidateQueries({
-                      queryKey: workspaceKeys.channels(workspaceId),
-                    });
-                    navigate(`/w/${workspaceId}/c/${dm.id}`);
-                  } catch (err) {
-                    showToast(
-                      err instanceof Error ? err.message : "Could not open direct message",
-                      "error",
-                    );
-                  }
+                onStartDirectMessage={(targetUserId) => openDirectMessage(targetUserId)}
+                onReplyPrivately={(msg) =>
+                  openDirectMessage(
+                    msg.authorId,
+                    msg.isOneTimeView ? "" : quoteForReply(msg.body ?? ""),
+                  )
+                }
+                onHideMessage={(msg) => {
+                  hideMessage(currentUserId, msg.id);
+                  showToast("Message deleted from your view", "info", {
+                    label: "Undo",
+                    onAction: () => restoreMessage(currentUserId, msg.id),
+                  });
                 }}
               />
 
@@ -1358,7 +1447,12 @@ export function ChannelArea({
                   sendRealtimeTyping(workspaceId, channel.id);
                 }}
                 onJoinChannel={handleJoinChannel}
-                onSendMessage={handleSendMessage}
+                restoredDraft={privateReplyDraft}
+                onSendMessage={(...args) => {
+                  handleSendMessage(...args);
+                  // Sent: a page reload must not bring the quote back
+                  if (privateReplyDraft) navigate(".", { replace: true, state: null });
+                }}
                 onCreatePoll={async (input) => {
                   const res = await createPoll(workspaceId, channel.id, input);
                   queryClient.setQueryData<ChannelMessageCache>(

@@ -119,6 +119,8 @@ describe("Migration 0038 & Real-Time Keyword Highlight Alerts Integration Tests"
       user: { id: string };
     };
 
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
+
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

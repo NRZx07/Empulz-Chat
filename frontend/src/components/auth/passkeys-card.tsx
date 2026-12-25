@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
-import { startRegistration } from "@simplewebauthn/browser";
 import { Fingerprint, Loader2, Plus, Trash2 } from "lucide-react";
 import { apiClient } from "../../lib/api-client";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../../lib/error-formatter";
+import { listPasskeys, registerPasskey, type PasskeySummary } from "../../lib/passkeys";
 import { Button } from "../ui/button";
 import { AuthAlertBanner } from "./auth-shell";
 
-export interface PasskeySummary {
-  id: string;
-  credentialId: string;
-  name: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
+export type { PasskeySummary };
 
 export function PasskeysCard() {
   const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
@@ -23,9 +17,9 @@ export function PasskeysCard() {
 
   useEffect(() => {
     let active = true;
-    apiClient<{ passkeys: PasskeySummary[] }>("/auth/passkeys")
-      .then((res) => {
-        if (active) setPasskeys(res.passkeys ?? []);
+    listPasskeys()
+      .then((items) => {
+        if (active) setPasskeys(items);
       })
       .catch(() => {
         if (active) setPasskeys([]);
@@ -43,19 +37,8 @@ export function PasskeysCard() {
     setError(null);
     setAdding(true);
     try {
-      const options = await apiClient<Parameters<typeof startRegistration>[0]["optionsJSON"]>(
-        "/auth/passkeys/register-options",
-        { method: "POST" },
-      );
-      const regResponse = await startRegistration({ optionsJSON: options });
-      const verified = await apiClient<{ ok: true; passkey: PasskeySummary }>(
-        "/auth/passkeys/register-verify",
-        {
-          method: "POST",
-          body: JSON.stringify({ response: regResponse }),
-        },
-      );
-      setPasskeys((prev) => [verified.passkey, ...prev]);
+      const passkey = await registerPasskey();
+      setPasskeys((prev) => [passkey, ...prev]);
     } catch (err) {
       setError(formatAuthErrorMessage(err));
     } finally {

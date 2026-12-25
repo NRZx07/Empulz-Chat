@@ -97,7 +97,11 @@ describe("Phase 2.1 Workspace Email Invites Integration Tests", () => {
       },
     });
     expect(ownerRes.statusCode).toBe(201);
-    const ownerToken = (ownerRes.json() as { accessToken: string }).accessToken;
+    const { accessToken: ownerToken, user: ownerUser } = ownerRes.json() as {
+      accessToken: string;
+      user: { id: string };
+    };
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerUser.id]);
 
     const inviteeRes = await app.inject({
       method: "POST",

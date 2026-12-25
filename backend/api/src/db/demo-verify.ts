@@ -6,6 +6,7 @@ import { buildApp } from "../app.js";
 import { getConfig } from "../config.js";
 import { createValkeyClient } from "../realtime/valkey.js";
 import { runDemoSeed } from "./demo-seed.js";
+import { EXPECTED_MIGRATION_COUNT } from "./migrate-prod.js";
 import { assertLocalhost, loadEnvIfPresent } from "./seed.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -25,8 +26,8 @@ export async function runDemoVerify(): Promise<void> {
       `SELECT COUNT(*)::text AS count FROM drizzle.__drizzle_migrations`,
     );
     const migCount = Number(migRes.rows[0]?.count ?? "0");
-    if (migCount !== 46) {
-      throw new Error(`Expected 46 applied migrations, found ${migCount}`);
+    if (migCount !== EXPECTED_MIGRATION_COUNT) {
+      throw new Error(`Expected ${EXPECTED_MIGRATION_COUNT} applied migrations, found ${migCount}`);
     }
 
     let wsRes = await client.query<{ id: string }>(
@@ -97,7 +98,7 @@ export async function runDemoVerify(): Promise<void> {
 
   // eslint-disable-next-line no-console
   console.log(
-    "Demo verification succeeded: DB=46 migrations, Acme Labs seeded, API ready, Web built, pnpm check EXIT=0.",
+    `Demo verification succeeded: DB=${EXPECTED_MIGRATION_COUNT} migrations, Acme Labs seeded, API ready, Web built, pnpm check EXIT=0.`,
   );
 }
 

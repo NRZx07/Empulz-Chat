@@ -161,6 +161,7 @@ describe("Real-Time Permission Eviction & Guest Restrictions Integration Tests",
     const member = await createUserAndToken("Member");
     memberId = member.userId;
     memberToken = member.token;
+    await pool.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerId]);
 
     const wsRes = await app.inject({
       method: "POST",

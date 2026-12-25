@@ -104,6 +104,7 @@ describe("Scheduled Messages & Reminders Integration Tests", () => {
       },
     });
     const user = signupRes.json() as { accessToken: string; user: { id: string } };
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

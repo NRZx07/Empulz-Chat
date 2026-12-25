@@ -137,7 +137,13 @@ describe("Phase 2.1 Workspace Email Invites Web UI Tests", () => {
           headers: new Headers(),
           json: async () => ({
             workspaces: [
-              { id: WS_ID, slug: "acme", name: "Acme", role: "superadmin", createdAt: "2026-11-01" },
+              {
+                id: WS_ID,
+                slug: "acme",
+                name: "Acme",
+                role: "superadmin",
+                createdAt: "2026-11-01",
+              },
             ],
           }),
         };

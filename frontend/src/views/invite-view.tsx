@@ -58,7 +58,7 @@ export function InviteView() {
     try {
       const res = await redeemInviteToken(activeToken);
       clearPendingInviteToken();
-      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.all, refetchType: "all" });
       setLastWorkspaceId(res.workspaceId);
       navigate(`/w/${res.workspaceId}`, { replace: true });
     } catch (err) {

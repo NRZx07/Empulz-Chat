@@ -297,6 +297,7 @@ describe("GitHub Integration & Unfurl Worker Tests (DC-5a)", () => {
   }
 
   async function createWorkspaceWithChannels(owner: TestUser, member: TestUser) {
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
     const createRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -596,6 +597,7 @@ describe("GitHub Integration & Unfurl Worker Tests (DC-5a)", () => {
 
   it("returns 503 INTEGRATION_NOT_CONFIGURED on connect when GitHub env vars are missing", async () => {
     const owner = await createVerifiedUser("nocfg@example.com", "NoCfg");
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [owner.userId]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

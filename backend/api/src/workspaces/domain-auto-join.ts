@@ -1,13 +1,13 @@
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { withTenantContext } from "../security/rls-context.js";
-import { channelEvents } from "../realtime/channel-events.js";
 import {
   CTRL_MEMBERSHIP_CHANNEL,
   publishControlEvent,
   publishWorkspaceEvent,
 } from "../realtime/events.js";
 import { recordTenantAuditLog } from "./audit.js";
+import { joinDefaultServerChannelsInTx } from "./default-server.js";
 
 export interface AutoJoinWorkspacesParams {
   pool: Pool;
@@ -78,38 +78,12 @@ export async function autoJoinWorkspacesForEmail(
           );
         }
 
-        const defaultChannelsRes = await client.query<{ id: string }>(
-          `SELECT id
-           FROM channels
-           WHERE workspace_id = $1
-             AND type = 'public'
-             AND archived_at IS NULL
-             AND name IN ('general', 'random')`,
-          [ws.workspace_id],
-        );
-
-        const joinedEvents: Array<{ channelId: string; message: unknown }> = [];
-        for (const ch of defaultChannelsRes.rows) {
-          const memInsert = await client.query(
-            `INSERT INTO channel_members (channel_id, workspace_id, user_id, last_read_message_id)
-             SELECT c.id, $2, $3, c.last_message_id
-             FROM channels c
-             WHERE c.id = $1
-             ON CONFLICT (channel_id, user_id) DO NOTHING
-             RETURNING user_id`,
-            [ch.id, ws.workspace_id, params.userId],
-          );
-          if (memInsert.rows.length > 0) {
-            const msg = await channelEvents.onMemberJoined(client, {
-              workspaceId: ws.workspace_id,
-              channelId: ch.id,
-              userId: params.userId,
-            });
-            if (msg) {
-              joinedEvents.push({ channelId: ch.id, message: msg });
-            }
-          }
-        }
+        const joinedEvents = await joinDefaultServerChannelsInTx(client, {
+          workspaceId: ws.workspace_id,
+          userId: params.userId,
+          team: null,
+          isSuperAdmin: false,
+        });
 
         await recordTenantAuditLog(client, {
           workspaceId: ws.workspace_id,

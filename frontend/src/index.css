@@ -3,6 +3,7 @@
 @import "@fontsource/ibm-plex-mono/latin-400-italic.css";
 @import "@fontsource/ibm-plex-mono/latin-500.css";
 @import "./styles/marketing/figma-pages.css";
+@import "./styles/newyear.css";
 
 /* Self-hosted variable fonts (latin subset only, font-display: swap) */
 @font-face {

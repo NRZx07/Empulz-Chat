@@ -89,6 +89,7 @@ export const createChannelSchema = z
     categoryId: z.string().uuid("Invalid category ID").nullable().optional(),
     isAnnouncement: z.boolean().optional(),
     isDefault: z.boolean().optional(),
+    isListed: z.boolean().optional(),
     slowModeSeconds: z.number().int().min(0).max(21600).optional(),
     position: z.number().int().min(0).max(10000).optional(),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
@@ -103,6 +104,7 @@ export const updateChannelSchema = z
     categoryId: z.string().uuid("Invalid category ID").nullable().optional(),
     isAnnouncement: z.boolean().optional(),
     isDefault: z.boolean().optional(),
+    isListed: z.boolean().optional(),
     slowModeSeconds: z.number().int().min(0).max(21600).optional(),
     position: z.number().int().min(0).max(10000).optional(),
     workspaceId: z.string().optional(), // Client-supplied workspaceId must be ignored
@@ -119,6 +121,7 @@ export const sharedChannelDtoSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   isAnnouncement: z.boolean().optional(),
   isDefault: z.boolean().optional(),
+  isListed: z.boolean().optional(),
   isGroupDm: z.boolean().optional(),
   slowModeSeconds: z.number().int().optional(),
   isFrozen: z.boolean().optional(),

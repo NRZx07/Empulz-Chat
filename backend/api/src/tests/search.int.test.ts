@@ -88,6 +88,10 @@ describe("Full-Text Message Search Integration Tests (DC-S2a)", () => {
   }
 
   async function createWorkspace(ownerToken: string, name: string) {
+    const ownerSub = (
+      JSON.parse(Buffer.from(ownerToken.split(".")[1]!, "base64url").toString()) as { sub: string }
+    ).sub;
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerSub]);
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",

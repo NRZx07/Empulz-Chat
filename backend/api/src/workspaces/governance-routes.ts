@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import type { Pool } from "pg";
-import { z } from "@empulz/shared";
+import { Permissions, parsePermissionBits, z, type WorkspaceRole } from "@empulz/shared";
 import type { AppDependencies } from "../app.js";
 import { createRequireAuth } from "../auth/middleware.js";
 import { createRequireWorkspaceMember, requireRole } from "../authz/index.js";
@@ -155,7 +155,7 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
       preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
-      const { workspaceId } = request.membership!;
+      const { workspaceId, role: callerRole } = request.membership!;
       const principal = request.principal!;
       const body = domainRuleBodySchema.parse(request.body);
 
@@ -169,10 +169,28 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
         });
       }
 
-      const rule = await withTenantContext(
+      const ruleOutcome = await withTenantContext(
         pool,
         { workspaceId, userId: principal.userId },
         async (_tx, client) => {
+          if (body.defaultRoleId) {
+            const roleRes = await client.query<{ permissions_bitwise: string }>(
+              `SELECT permissions_bitwise FROM roles WHERE id = $1 AND workspace_id = $2`,
+              [body.defaultRoleId, workspaceId],
+            );
+            const roleRow = roleRes.rows[0];
+            if (!roleRow) {
+              return { error: "ROLE_NOT_FOUND" as const };
+            }
+            if (
+              (parsePermissionBits(roleRow.permissions_bitwise) & Permissions.ADMINISTRATOR) !==
+                0n &&
+              callerRole !== "superadmin"
+            ) {
+              return { error: "FORBIDDEN_ADMIN_ROLE" as const };
+            }
+          }
+
           const res = await client.query<{
             id: string;
             workspace_id: string;
@@ -209,18 +227,35 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
             userAgent: request.headers["user-agent"],
           });
           return {
-            id: row.id,
-            workspaceId: row.workspace_id,
-            domain: row.domain,
-            autoJoinEnabled: row.auto_join_enabled,
-            defaultRoleId: row.default_role_id,
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
+            rule: {
+              id: row.id,
+              workspaceId: row.workspace_id,
+              domain: row.domain,
+              autoJoinEnabled: row.auto_join_enabled,
+              defaultRoleId: row.default_role_id,
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+            },
           };
         },
       );
 
-      return reply.status(200).send({ rule });
+      if ("error" in ruleOutcome) {
+        if (ruleOutcome.error === "ROLE_NOT_FOUND") {
+          return reply.status(404).send({
+            error: { code: "NOT_FOUND", message: "Default role not found", requestId: request.id },
+          });
+        }
+        return reply.status(403).send({
+          error: {
+            code: "FORBIDDEN",
+            message: "Only superadmins can assign an ADMINISTRATOR default role",
+            requestId: request.id,
+          },
+        });
+      }
+
+      return reply.status(200).send({ rule: ruleOutcome.rule });
     },
   );
 
@@ -449,15 +484,28 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
       preHandler: [requireAuth, requireWorkspaceMember, requireRole("admin")],
     },
     async (request, reply) => {
-      const { workspaceId } = request.membership!;
+      const { workspaceId, role: callerRole } = request.membership!;
       const principal = request.principal!;
       const { memberId } = memberGuestExpiryParamSchema.parse(request.params);
       const body = guestExpiryBodySchema.parse(request.body);
 
-      const updated = await withTenantContext(
+      const outcome = await withTenantContext(
         pool,
         { workspaceId, userId: principal.userId },
         async (_tx, client) => {
+          const targetRes = await client.query<{ role: WorkspaceRole }>(
+            `SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 FOR UPDATE`,
+            [workspaceId, memberId],
+          );
+          const target = targetRes.rows[0];
+          if (!target) return { error: "NOT_FOUND" as const };
+          if (
+            target.role === "superadmin" ||
+            (callerRole !== "superadmin" && target.role !== "member")
+          ) {
+            return { error: "FORBIDDEN" as const };
+          }
+
           const expiresAt = body.guestExpiresAt ? new Date(body.guestExpiresAt) : null;
           const res = await client.query<{
             user_id: string;
@@ -472,7 +520,7 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
             [workspaceId, memberId, expiresAt],
           );
           const row = res.rows[0];
-          if (!row) return null;
+          if (!row) return { error: "NOT_FOUND" as const };
 
           await recordTenantAuditLog(client, {
             workspaceId,
@@ -488,20 +536,31 @@ export const governanceRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = a
           });
 
           return {
-            userId: row.user_id,
-            isGuest: row.is_guest,
-            guestExpiresAt: row.guest_expires_at,
+            member: {
+              userId: row.user_id,
+              isGuest: row.is_guest,
+              guestExpiresAt: row.guest_expires_at,
+            },
           };
         },
       );
 
-      if (!updated) {
+      if ("error" in outcome) {
+        if (outcome.error === "FORBIDDEN") {
+          return reply.status(403).send({
+            error: {
+              code: "FORBIDDEN",
+              message: "Admins can only manage guest expiry for members",
+              requestId: request.id,
+            },
+          });
+        }
         return reply.status(404).send({
           error: { code: "NOT_FOUND", message: "Member not found", requestId: request.id },
         });
       }
 
-      return reply.status(200).send({ member: updated });
+      return reply.status(200).send({ member: outcome.member });
     },
   );
 

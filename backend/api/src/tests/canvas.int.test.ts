@@ -85,6 +85,10 @@ describe("Phase 13.1 Channel Canvas Integration Tests", () => {
   }
 
   async function createWorkspaceWithGeneral(token: string, name = "Canvas Org") {
+    const ownerSub = (
+      JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as { sub: string }
+    ).sub;
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [ownerSub]);
     const wsRes = await app.inject({
       method: "POST",
       url: "/api/v1/workspaces",
@@ -591,7 +595,8 @@ describe("Phase 13.1 Channel Canvas Integration Tests", () => {
       },
     });
     expect(signupRes.statusCode).toBe(201);
-    const { accessToken } = signupRes.json<{ accessToken: string }>();
+    const { accessToken, user } = signupRes.json<{ accessToken: string; user: { id: string } }>();
+    await adminClient.query(`UPDATE users SET is_super_admin = (id = $1)`, [user.id]);
 
     const wsRes = await app.inject({
       method: "POST",

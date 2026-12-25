@@ -8,7 +8,6 @@ import {
 } from "@empulz/shared";
 import type { AppDependencies } from "../../app.js";
 import { createRequireAuth } from "../../auth/middleware.js";
-import { createBlockLoginDemoUserPreHandler } from "../../login-demo/guard.js"; // LOGIN-DEMO (removable)
 import { genericOkSchema, openApiDoc } from "../../openapi.js";
 import { withTenantContext } from "../../security/rls-context.js";
 import { exchangeCodeForTokens, getGoogleAuthUrl, GoogleAuthExpiredError } from "./client.js";
@@ -215,7 +214,6 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
   const { db, valkey, config, fetchImpl } = options.deps;
   const pool = db as unknown as Pool;
   const requireAuth = createRequireAuth(db, config.JWT_ACCESS_SECRET);
-  const blockLoginDemoUser = createBlockLoginDemoUserPreHandler(db);
 
   // GET /integrations/google/auth-url
   fastify.get(
@@ -308,7 +306,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         body: updateCalendarPreferencesSchema,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser],
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const userId = request.principal!.userId;
@@ -379,7 +377,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         bearerAuth: true,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser],
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const userId = request.principal!.userId;
@@ -503,7 +501,7 @@ export const userGoogleCalendarRoutes: FastifyPluginAsync<{ deps: AppDependencie
         bearerAuth: true,
         response: { 200: genericOkSchema },
       }),
-      preHandler: [requireAuth, blockLoginDemoUser],
+      preHandler: [requireAuth],
     },
     async (request, reply) => {
       const userId = request.principal!.userId;

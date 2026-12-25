@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MessageList } from "../components/messages/message-list";
 import type { CachedMessage } from "../lib/message-cache";
@@ -124,5 +124,66 @@ describe("MessageList inline role pill", () => {
     expect(botMessage).toBeTruthy();
     expect(within(botMessage).getByText("GitHub Bot")).toBeInTheDocument();
     expect(within(botMessage).queryByText("Moderator")).toBeNull();
+  });
+
+  it("toggles message toolbar on tap for touch screens (hover: none)", () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(hover: none)",
+      media: query,
+      onchange: null,
+      addListener: noop,
+      removeListener: noop,
+      addEventListener: noop,
+      removeEventListener: noop,
+      dispatchEvent: () => false,
+    }));
+
+    try {
+      const { container } = render(
+        <MessageList
+          workspaceId="ws-1"
+          messages={messages}
+          hasMore={false}
+          isLoading={false}
+          isError={false}
+          isLoadingOlder={false}
+          currentUserId="user-mod"
+          myRole="member"
+          isArchived={false}
+          members={members}
+          initialLastReadId={null}
+          hasInitialUnread={false}
+          onRetryLoad={vi.fn()}
+          onLoadOlder={noopAsync}
+          onRetrySend={noop}
+          onDiscardPending={noop}
+          onSaveEdit={noopAsync}
+          onDeleteMessage={noopAsync}
+          onToggleReaction={noop}
+        />,
+      );
+
+      const msgRow = container.querySelector('[data-message-id="msg-1"]') as HTMLElement;
+      const toolbar = within(msgRow).getByRole("group", { name: "Message actions" });
+
+      expect(toolbar).toHaveClass("opacity-0");
+      expect(toolbar).toHaveClass("pointer-events-none");
+
+      // Tap message row -> toolbar becomes visible and interactive
+      fireEvent.click(msgRow);
+      expect(toolbar).toHaveClass("opacity-100");
+      expect(toolbar).toHaveClass("pointer-events-auto");
+      fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
+      expect(screen.getByRole("menuitem", { name: "Message info" })).toBeInTheDocument();
+      fireEvent.click(within(toolbar).getByRole("button", { name: "More actions" }));
+
+      // Tap again -> toolbar hides
+      fireEvent.click(msgRow);
+      expect(toolbar).toHaveClass("opacity-0");
+      expect(toolbar).toHaveClass("pointer-events-none");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

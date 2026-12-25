@@ -323,6 +323,20 @@
       "when": 1797939000000,
       "tag": "0045_phase22_ai_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798025400000,
+      "tag": "0046_super_admin_and_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798111800000,
+      "tag": "0047_team_codes_and_locked_channels",
+      "breakpoints": true
     }
   ]
 }

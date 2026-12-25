@@ -339,8 +339,7 @@ export const canvasRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async
         return reply.status(403).send({
           error: {
             code: "ANNOUNCEMENT_CHANNEL_RESTRICTED",
-            message:
-              "Only workspace admins can edit the canvas in this announcement channel",
+            message: "Only workspace admins can edit the canvas in this announcement channel",
             requestId: request.id,
           },
         });

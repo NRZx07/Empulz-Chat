@@ -17,8 +17,7 @@
     "db:migrate:prod": "tsx src/db/migrate-prod.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:demo": "tsx src/db/demo-seed.ts",
-    "login-demo:seed": "tsx src/login-demo/seed.ts",
-    "login-demo:reset": "tsx src/login-demo/reset.ts",
+    "db:grant-superadmin": "tsx src/db/grant-superadmin.ts",
     "db:test:setup": "tsx src/db/test-setup.ts",
     "test": "vitest run --config vitest.config.ts",
     "test:integration": "vitest run --config vitest.int.config.ts"
