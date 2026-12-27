@@ -11,6 +11,7 @@ import { Palette } from "lucide-react";
 import { ASSETS } from "../assets/marketing";
 import { ImageAsset, LandingArt } from "../components/marketing/LandingArtwork";
 import { NewYearLanding, type LandingTarget } from "../components/newyear/new-year-landing";
+import { useOfferTheme } from "../hooks/useOfferTheme";
 import { usePointerMotion } from "../hooks/usePointerMotion";
 import { useSkinStore } from "../stores/skin";
 
@@ -210,6 +211,7 @@ export function LandingView() {
   const skin = useSkinStore((s) => s.skin);
   const openPicker = useSkinStore((s) => s.openPicker);
   usePointerMotion(pageRef, skin);
+  useOfferTheme();
   const active = messages[channel] ?? NO_MESSAGES;
   const feature = view?.startsWith("feature-") ? features[Number(view.slice(8))] : null;
   const lastMessage = active[active.length - 1];

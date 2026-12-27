@@ -1,6 +1,7 @@
 import React, { useState, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { signupSchema } from "@empulz/shared";
+import { useOfferTheme } from "../hooks/useOfferTheme";
 import { useAuthStore, type AuthUser } from "../stores/auth";
 import { apiClient } from "../lib/api-client";
 import { formatAuthErrorMessage, type FormattedAuthError } from "../lib/error-formatter";
@@ -28,6 +29,7 @@ interface SignupResponse {
 }
 
 export function SignupView() {
+  useOfferTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const setAuth = useAuthStore((s) => s.setAuth);

@@ -1,5 +1,6 @@
 import React from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { ResendVerificationButton } from "../components/auth/resend-verification-button";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -131,7 +132,7 @@ describe("Phase 1.1 Email Verification Web UI Tests", () => {
     });
   });
 
-  it("renders non-intrusive unverified email banner in authenticated layout and resends verification email", async () => {
+  it("shows no unverified email banner in the layout, and resends the email from the profile button", async () => {
     useAuthStore.setState({
       status: "authed",
       user: {
@@ -167,12 +168,13 @@ describe("Phase 1.1 Email Verification Web UI Tests", () => {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/onboarding"]}>
           <AppRoutes />
+          <ResendVerificationButton />
         </MemoryRouter>
       </QueryClientProvider>,
     );
 
-    const banner = await screen.findByTestId("unverified-email-banner");
-    expect(banner).toHaveTextContent("Your email is unverified. Please check your inbox or");
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/your email is unverified/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Resend Verification Email" }));
 

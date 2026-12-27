@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import {
   Outlet,
   Link,
@@ -22,8 +22,6 @@ import {
 } from "./components/route-guards";
 import { useAuthStore } from "./stores/auth";
 import { useUiStore } from "./stores/ui";
-import { requestEmailVerification } from "./lib/auth-api";
-import { formatAuthErrorMessage } from "./lib/error-formatter";
 import { signOut } from "./lib/sign-out";
 import { StatusView } from "./views/status-view";
 import { NotFoundView } from "./views/not-found-view";
@@ -41,6 +39,7 @@ import { VerifyEmailView } from "./views/verify-email-view";
 import { WorkspaceShell } from "./views/workspace-shell";
 import { WorkspaceSettingsView } from "./views/workspace-settings-view";
 import { TermsView } from "./views/terms-view";
+import { AvatarContent } from "./components/ui/avatar-content";
 import { PrivacyView } from "./views/privacy-view";
 
 function SettingsRedirect() {
@@ -81,21 +80,7 @@ export function RootLayout() {
   const user = useAuthStore((s) => s.user);
   const status = useAuthStore((s) => s.status);
   const toast = useUiStore((s) => s.toast);
-  const showToast = useUiStore((s) => s.showToast);
   const dismissToast = useUiStore((s) => s.dismissToast);
-  const [resendingVerification, setResendingVerification] = useState(false);
-
-  const handleResendVerification = async () => {
-    setResendingVerification(true);
-    try {
-      const res = await requestEmailVerification();
-      showToast(res.message || "Verification email sent.", "info");
-    } catch (err) {
-      showToast(formatAuthErrorMessage(err).message, "error");
-    } finally {
-      setResendingVerification(false);
-    }
-  };
 
   useEffect(() => {
     if (!toast) return;
@@ -151,7 +136,7 @@ export function RootLayout() {
                   aria-label={`Profile settings for ${user.displayName}`}
                 >
                   <div className="h-6 w-6 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xs font-bold shrink-0">
-                    {userInitials}
+                    <AvatarContent userId={user.id}>{userInitials}</AvatarContent>
                   </div>
                   <span className="hidden sm:inline-block max-w-[120px] truncate">
                     {user.displayName}
@@ -216,25 +201,6 @@ export function RootLayout() {
           </button>
         </div>
       ) : null}
-
-      {/* Unverified Email Banner */}
-      {status === "authed" && user?.emailVerified === false && (
-        <div
-          role="status"
-          data-testid="unverified-email-banner"
-          className="bg-[var(--accent-primary-soft)] px-4 py-2 text-xs text-text flex flex-wrap items-center justify-center gap-x-1.5 shrink-0"
-        >
-          <span>Your email is unverified. Please check your inbox or</span>
-          <button
-            type="button"
-            disabled={resendingVerification}
-            onClick={() => void handleResendVerification()}
-            className="font-semibold text-primary hover:underline cursor-pointer disabled:opacity-60"
-          >
-            {resendingVerification ? "Sending..." : "Resend Verification Email"}
-          </button>
-        </div>
-      )}
 
       {/* Main Outlet */}
       <div className="flex-1 flex min-h-0 overflow-hidden">

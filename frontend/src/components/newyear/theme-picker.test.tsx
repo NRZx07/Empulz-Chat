@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSkinStore } from "../../stores/skin";
 import { LandingView } from "../../views/landing-view";
 import { LoginView } from "../../views/login-view";
@@ -29,6 +29,26 @@ describe("Theme picker", () => {
     expect(document.documentElement.dataset.skin).toBe("newyear");
     expect(localStorage.getItem("skin")).toBe("newyear");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("is offered once to a new visitor, and never to someone who picked a theme", () => {
+    vi.useFakeTimers();
+    const visit = () => {
+      useSkinStore.setState({ skin: "default", pickerOpen: false });
+      const page = render(<LandingView />, { wrapper: MemoryRouter });
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      page.unmount();
+      return useSkinStore.getState().pickerOpen;
+    };
+    expect(visit()).toBe(true);
+    expect(visit()).toBe(false);
+
+    localStorage.clear();
+    localStorage.setItem("skin", "default");
+    expect(visit()).toBe(false);
+    vi.useRealTimers();
   });
 
   it("goes back to the default theme", () => {

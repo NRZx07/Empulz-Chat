@@ -5,6 +5,7 @@ export type Skin = "default" | "newyear";
 
 const SKIN_KEY = "skin";
 const LIGHTS_KEY = "skin-lights";
+const OFFERED_KEY = "skin-offered";
 
 function read(key: string): string | null {
   try {
@@ -25,6 +26,15 @@ function write(key: string, value: string): void {
 export function getStoredSkin(): Skin | null {
   const stored = read(SKIN_KEY);
   return stored === "default" || stored === "newyear" ? stored : null;
+}
+
+/** True for someone who has never picked a theme and has not been offered one yet. */
+export function shouldOfferSkin(): boolean {
+  return getStoredSkin() === null && read(OFFERED_KEY) === null;
+}
+
+export function markSkinOffered(): void {
+  write(OFFERED_KEY, "yes");
 }
 
 /** Mirrors public/theme-init.js, which does the same before the first paint. */

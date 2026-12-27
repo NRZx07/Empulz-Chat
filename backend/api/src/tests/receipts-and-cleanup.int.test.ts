@@ -300,6 +300,21 @@ describe("Part 3: Superadmin Private Channels, Read Receipts, Long File Names, E
     expect(receipts.readBy.map((u) => u.id)).toEqual([reader.userId]);
     expect(receipts.notReadBy.map((u) => u.id)).toEqual([unreadUser.userId]);
 
+    // Who reacted: names for a channel member, 404 for a message in someone else's DM (below)
+    const thumbsUp = encodeURIComponent("👍");
+    await app.inject({
+      method: "PUT",
+      url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${generalId}/messages/${msgId}/reactions/${thumbsUp}`,
+      headers: authed(reader.token),
+    });
+    const reactionsRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${generalId}/messages/${msgId}/reactions`,
+      headers: authed(boss.token),
+    });
+    expect(reactionsRes.statusCode).toBe(200);
+    expect(reactionsRes.json().reactions).toMatchObject([{ emoji: "👍", userId: reader.userId }]);
+
     // DM receipts + superadmin 404 on someone else's DM (identical to missing message)
     const dmRes = await app.inject({
       method: "POST",
@@ -331,6 +346,12 @@ describe("Part 3: Superadmin Private Channels, Read Receipts, Long File Names, E
       url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${dmId}/messages/${dmMsgId}/receipts`,
       headers: authed(boss.token),
     });
+    const bossDmReactionsRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${dmId}/messages/${dmMsgId}/reactions`,
+      headers: authed(boss.token),
+    });
+    expect(bossDmReactionsRes.statusCode).toBe(404);
     const missingRes = await app.inject({
       method: "GET",
       url: `/api/v1/workspaces/${DEFAULT_SERVER_ID}/channels/${generalId}/messages/${crypto.randomUUID()}/receipts`,

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation, useSearchParams } from "react-router";
 import { BRAND_NAME } from "@empulz/shared";
 import { useAuthStore } from "../stores/auth";
+import { WorkspaceSkeleton } from "./workspace/workspace-skeleton";
 
 export function sanitizeNext(next: string | null | undefined): string {
   if (!next) return "/";
@@ -81,7 +82,12 @@ export function ProtectedRoute({ children }: { children?: React.ReactNode }) {
   const location = useLocation();
 
   if (status === "bootstrapping") {
-    return sessionCheckFailed ? <ServerUnreachable /> : <SplashScreen />;
+    if (sessionCheckFailed) return <ServerUnreachable />;
+    return location.pathname.startsWith("/w/") ? (
+      <WorkspaceSkeleton label="Loading application" />
+    ) : (
+      <SplashScreen />
+    );
   }
 
   if (status === "guest") {

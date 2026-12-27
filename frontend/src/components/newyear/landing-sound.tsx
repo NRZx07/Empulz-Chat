@@ -4,10 +4,12 @@ import landingMusic from "../../assets/newyear/landing-music.mp3";
 
 const STORAGE_KEY = "newyear-landing-sound";
 const VOLUME = 0.4;
+const FIRST_ACTIONS = ["pointerdown", "pointerup", "click", "keydown"] as const;
 
+/** Turning it off counts for this visit only: the next time the site is opened it is on again. */
 function isTurnedOff(): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "off";
+    return window.sessionStorage.getItem(STORAGE_KEY) === "off";
   } catch {
     return false;
   }
@@ -15,20 +17,22 @@ function isTurnedOff(): boolean {
 
 function remember(isOn: boolean): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, isOn ? "on" : "off");
+    window.sessionStorage.setItem(STORAGE_KEY, isOn ? "on" : "off");
   } catch {
     // Ignore storage access errors
   }
 }
 
 /**
- * Music of the New Year landing page, with its on/off button. Browsers refuse sound before the
- * first click or key press, so if the first try fails it starts with that one.
+ * Music of the New Year landing, sign-in and sign-up pages, with its on/off button.
+ * It is on when the site opens.
+ * Browsers may refuse sound before the first tap, click or key press; then it starts with that one.
  */
 export function LandingSound({ className, iconClass }: { className: string; iconClass: string }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const isWantedRef = useRef(false);
+  const [isOn, setIsOn] = useState(() => !isTurnedOff());
+  const isWantedRef = useRef(isOn);
   const [isPlaying, setIsPlaying] = useState(false);
 
   const play = async () => {
@@ -44,25 +48,24 @@ export function LandingSound({ className, iconClass }: { className: string; icon
 
   useEffect(() => {
     const audio = audioRef.current;
-    isWantedRef.current = !isTurnedOff();
     if (isWantedRef.current) void play();
 
     const stopWaiting = () => {
-      document.removeEventListener("click", handleFirstAction);
-      document.removeEventListener("keydown", handleFirstAction);
+      for (const name of FIRST_ACTIONS) document.removeEventListener(name, handleFirstAction, true);
     };
     const handleFirstAction = (event: Event) => {
       // The button turns the sound on or off by itself
       if (buttonRef.current?.contains(event.target as Node)) return stopWaiting();
-      stopWaiting();
-      if (isWantedRef.current) void play();
+      if (!isWantedRef.current) return stopWaiting();
+      void play().then(() => {
+        if (audio && !audio.paused) stopWaiting();
+      });
     };
     const handleVisibility = () => {
       if (document.hidden) audio?.pause();
       else if (isWantedRef.current) void play();
     };
-    document.addEventListener("click", handleFirstAction);
-    document.addEventListener("keydown", handleFirstAction);
+    for (const name of FIRST_ACTIONS) document.addEventListener(name, handleFirstAction, true);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       stopWaiting();
@@ -73,22 +76,24 @@ export function LandingSound({ className, iconClass }: { className: string; icon
   }, []);
 
   const toggle = () => {
-    const next = !isPlaying;
+    // On but still blocked by the browser: this click starts it
+    const next = !isOn || !isPlaying;
     isWantedRef.current = next;
+    setIsOn(next);
     remember(next);
     if (next) void play();
     else audioRef.current?.pause();
   };
 
-  const label = isPlaying ? "Turn sound off" : "Turn sound on";
-  const Icon = isPlaying ? Volume2 : VolumeX;
+  const label = isOn && isPlaying ? "Turn sound off" : isOn ? "Play sound" : "Turn sound on";
+  const Icon = isOn ? Volume2 : VolumeX;
   return (
     <>
       <audio
         ref={audioRef}
         src={landingMusic}
         loop
-        preload="none"
+        preload={isOn ? "auto" : "none"}
         data-testid="landing-music"
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}

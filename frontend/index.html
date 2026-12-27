@@ -14,7 +14,21 @@
     <title></title>
   </head>
   <body class="bg-background text-text antialiased min-h-dvh overflow-x-hidden">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Empty workspace panels until the app starts (see workspace-skeleton.tsx) -->
+      <div class="boot-shell h-dvh w-full flex-col overflow-hidden" aria-hidden="true">
+        <div
+          class="h-[57px] shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] sm:hidden"
+        ></div>
+        <div class="relative flex min-h-0 flex-1 overflow-hidden sm:gap-2.5 sm:p-2.5">
+          <div class="glass-panel hidden w-[58px] shrink-0 rounded-[20px] sm:block"></div>
+          <div class="glass-sidebar hidden w-[248px] shrink-0 lg:block"></div>
+          <div
+            class="glass-panel chat-stage relative flex min-w-0 flex-1 overflow-hidden max-sm:border-0 sm:rounded-[20px]"
+          ></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

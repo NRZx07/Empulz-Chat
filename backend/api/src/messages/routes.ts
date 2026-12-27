@@ -3569,6 +3569,88 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
     },
   );
 
+  // GET /workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions
+  fastify.get(
+    "/workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions",
+    {
+      ...openApiDoc({
+        tags: ["Messages"],
+        summary: "List who reacted to a message",
+        bearerAuth: true,
+        params: reactionParamSchema.omit({ emoji: true }),
+        response: {
+          200: z.object({
+            reactions: z.array(
+              z.object({
+                emoji: z.string(),
+                userId: z.string().uuid(),
+                displayName: z.string(),
+                avatarUrl: z.string().nullable(),
+              }),
+            ),
+          }),
+        },
+      }),
+      preHandler: [requireAuth, requireWorkspaceMember],
+    },
+    async (request, reply) => {
+      const { workspaceId, role: workspaceRole } = request.membership!;
+      const principal = request.principal!;
+      const p = request.params as { channelId?: string; messageId?: string };
+      const channelId = parseUuidParam(p.channelId);
+      const messageId = parseUuidParam(p.messageId);
+
+      const reactions =
+        channelId &&
+        messageId &&
+        (await withTenantContext(
+          pool,
+          { workspaceId, userId: principal.userId },
+          async (_tx, client) => {
+            const access = await canAccessChannel(
+              client,
+              { userId: principal.userId, workspaceRole },
+              channelId,
+              "read",
+            );
+            if (!access.allowed) return null;
+
+            const msgRes = await client.query(
+              `SELECT 1 FROM messages
+               WHERE id = $1 AND workspace_id = $2 AND channel_id = $3 AND deleted_at IS NULL`,
+              [messageId, workspaceId, channelId],
+            );
+            if (msgRes.rows.length === 0) return null;
+
+            const rowsRes = await client.query<{
+              emoji: string;
+              userId: string;
+              displayName: string;
+              avatarUrl: string | null;
+            }>(
+              `SELECT mr.emoji,
+                      u.id AS "userId",
+                      u.display_name AS "displayName",
+                      u.avatar_url AS "avatarUrl"
+               FROM message_reactions mr
+               INNER JOIN users u ON u.id = mr.user_id
+               WHERE mr.message_id = $1 AND mr.workspace_id = $2
+               ORDER BY mr.created_at ASC`,
+              [messageId, workspaceId],
+            );
+            return rowsRes.rows;
+          },
+        ));
+
+      if (!reactions) {
+        return reply.status(404).send({
+          error: { code: "NOT_FOUND", message: "Message not found", requestId: request.id },
+        });
+      }
+      return reply.status(200).send({ reactions });
+    },
+  );
+
   // GET /workspaces/:workspaceId/channels/:channelId/messages/:messageId/receipts
   const receiptUserDtoSchema = z.object({
     id: z.string().uuid(),

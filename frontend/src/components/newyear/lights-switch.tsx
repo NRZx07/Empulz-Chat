@@ -1,7 +1,8 @@
+import { Lightbulb, LightbulbOff } from "lucide-react";
 import { useSkinStore } from "../../stores/skin";
 import { useThemeStore } from "../../stores/theme";
 
-/** "Lights" switch of the dark New Year chat. Renders nothing in every other look. */
+/** Lights of the dark New Year chat, on or off. Renders nothing in every other look. */
 export function LightsSwitch() {
   const isNewYear = useSkinStore((s) => s.skin === "newyear");
   const lights = useSkinStore((s) => s.lights);
@@ -9,25 +10,20 @@ export function LightsSwitch() {
   const isDark = useThemeStore((s) => s.effectiveTheme === "dark");
   if (!isNewYear || !isDark) return null;
 
+  const Icon = lights ? Lightbulb : LightbulbOff;
   return (
-    <div className="flex shrink-0 justify-end pt-2">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={lights}
-        onClick={() => setLights(!lights)}
-        className="flex h-10 cursor-pointer items-center gap-3 rounded-l-2xl border border-r-0 border-[var(--glass-edge)] bg-[var(--glass-card)] px-4 text-[13px] font-semibold text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-      >
-        Lights
-        <span
-          aria-hidden="true"
-          className={`flex h-5 w-9 items-center rounded-full px-0.5 transition-colors ${
-            lights ? "justify-end bg-[#ff6a10]" : "justify-start bg-[#655866]"
-          }`}
-        >
-          <span className="size-4 rounded-full bg-white" />
-        </span>
-      </button>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={lights}
+      aria-label="Lights"
+      title={lights ? "Turn lights off" : "Turn lights on"}
+      onClick={() => setLights(!lights)}
+      className={`glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer ${
+        lights ? "text-primary" : ""
+      }`}
+    >
+      <Icon className="h-4 w-4" aria-hidden="true" />
+    </button>
   );
 }

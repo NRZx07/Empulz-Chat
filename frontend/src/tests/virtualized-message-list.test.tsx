@@ -81,7 +81,8 @@ describe("Virtualized MessageList (@tanstack/react-virtual)", () => {
     const firstRow = container.querySelector('[data-index="0"]') as HTMLElement | null;
     expect(firstRow).not.toBeNull();
     expect(firstRow?.style.position).toBe("absolute");
-    expect(firstRow?.style.transform).toContain("translateY(");
+    expect(firstRow?.style.position).toBe("absolute");
+    expect(firstRow?.style.top).toMatch(/^\d+(\.\d+)?px$/);
     expect(screen.getByText("Virtualized message #1")).toBeInTheDocument();
   });
 

@@ -311,6 +311,13 @@ option {
   border: 1px solid var(--glass-edge);
 }
 
+/* Frosted glass boxes of the settings page */
+.settings-cards section {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+
 /* Small pill-shaped control or badge. */
 .glass-chip {
   background: var(--glass-chip);
@@ -1215,4 +1222,13 @@ option {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Empty workspace panels in index.html, only for a chat address and until React replaces them. */
+.boot-shell {
+  display: none;
+}
+
+[data-boot="workspace"] .boot-shell {
+  display: flex;
 }

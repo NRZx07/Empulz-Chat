@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
-import { LightsSwitch } from "../components/newyear/lights-switch";
+import { WorkspaceSkeleton } from "../components/workspace/workspace-skeleton";
 import { WorkspaceRail } from "../components/workspace/workspace-rail";
 import { ChannelSidebar } from "../components/workspace/channel-sidebar";
 import { ChannelArea } from "../components/workspace/channel-area";
@@ -48,6 +48,7 @@ import {
 import { listMentionsReactions, listUnreads } from "../lib/messages-api";
 import { useAuthStore } from "../stores/auth";
 import { useUiStore } from "../stores/ui";
+import { FilesView } from "../components/workspace/files-view";
 import {
   connectRealtime,
   retryConnectionNow,
@@ -451,15 +452,7 @@ export function WorkspaceShell() {
   }
 
   if (workspacesQuery.isLoading || !activeWorkspace) {
-    return (
-      <div
-        role="status"
-        aria-label="Loading workspace"
-        className="flex-1 flex items-center justify-center p-6 text-sm text-muted"
-      >
-        Loading workspace...
-      </div>
-    );
+    return <WorkspaceSkeleton label="Loading workspace" />;
   }
 
   return (
@@ -493,8 +486,6 @@ export function WorkspaceShell() {
           </Button>
         </div>
       )}
-
-      <LightsSwitch />
 
       {/* Phone (<640px) Compact Workspace & Navigation Bar */}
       <div className="sm:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-primary)] shrink-0">
@@ -554,7 +545,12 @@ export function WorkspaceShell() {
       <div className="flex flex-1 overflow-hidden min-h-0 relative sm:gap-2.5 sm:p-2.5">
         {/* Zone 1: Workspace Rail (64px on tablet & laptop) */}
         <div className="hidden sm:flex h-full shrink-0">
-          <WorkspaceRail workspaces={workspaces} activeWorkspaceId={workspaceId} />
+          <WorkspaceRail
+            workspaces={workspaces}
+            activeWorkspaceId={workspaceId}
+            filesOpen={mainNavFilter === "files"}
+            onToggleFiles={() => setMainNavFilter(mainNavFilter === "files" ? "channel" : "files")}
+          />
         </div>
 
         {/* Tablet/Phone Sidebar Backdrop */}
@@ -869,6 +865,18 @@ export function WorkspaceShell() {
                   </div>
                 )}
               </main>
+            ) : mainNavFilter === "files" ? (
+              <FilesView
+                servers={workspaces}
+                mobileSidebarOpen={mobileSidebarOpen}
+                onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                onBackToChannel={() => setMainNavFilter("channel")}
+                onShowInChat={(item) => {
+                  triggerJumpHighlight(item.messageId);
+                  setMainNavFilter("channel");
+                  navigate(`/w/${item.workspaceId}/c/${item.channelId}`);
+                }}
+              />
             ) : mainNavFilter === "meetings" ? (
               <MeetingsView
                 workspaceId={workspaceId}

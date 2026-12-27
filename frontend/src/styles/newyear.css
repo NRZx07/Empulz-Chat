@@ -64,7 +64,7 @@
   --glass-edge: rgba(232, 181, 160, 0.35);
   --festive-text: #ff8a42;
   --app-base: #171433;
-  --stage-tint: linear-gradient(135deg, rgba(62, 30, 14, 0.76), rgba(66, 32, 15, 0.66));
+  --stage-tint: linear-gradient(135deg, rgba(44, 30, 64, 0.74), rgba(27, 22, 56, 0.7));
 }
 
 [data-skin="newyear"] body {

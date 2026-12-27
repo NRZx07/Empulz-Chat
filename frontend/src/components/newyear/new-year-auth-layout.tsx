@@ -1,13 +1,19 @@
 import { useRef, type CSSProperties } from "react";
 import { Link } from "react-router";
+import { Palette } from "lucide-react";
 import { ASSETS } from "../../assets/marketing";
 import { NEW_YEAR_ASSETS } from "../../assets/newyear";
 import { usePointerMotion } from "../../hooks/usePointerMotion";
+import { useSkinStore } from "../../stores/skin";
 import type { AuthPageLayoutProps } from "../marketing/AuthPageLayout";
+import { LandingSound } from "./landing-sound";
 import { NewYearSky } from "./new-year-sky";
 
 const FOOTER_LINK =
   "inline-flex min-h-11 items-center whitespace-nowrap hover:underline desk:min-h-0";
+const HEADER_BUTTON =
+  "grid size-11 cursor-pointer place-items-center rounded-full border border-white/30 bg-[#241c34b3] hover:bg-[#3a2d52] desk:size-[max(36px,calc(56*var(--d)))]";
+const HEADER_ICON = "size-4 desk:size-[max(16px,calc(23*var(--d)))]";
 const BADGES = [
   {
     label: "👥 @Team",
@@ -36,6 +42,7 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
   const half = Math.ceil(words.length / 2);
   const pageRef = useRef<HTMLDivElement>(null);
   usePointerMotion(pageRef);
+  const openPicker = useSkinStore((s) => s.openPicker);
 
   return (
     <div
@@ -56,7 +63,7 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
         <NewYearSky />
 
         <div className="relative flex min-h-dvh flex-col gap-6 px-5 pt-5 pb-8 sm:px-9 desk:h-[calc(1080*var(--d))] desk:min-h-0 desk:w-[calc(1920*var(--d))] desk:shrink-0 desk:gap-0 desk:px-0 desk:pt-[calc(28*var(--d))] desk:pb-[calc(45*var(--d))]">
-          <header className="enter-fade self-start desk:ml-[calc(117*var(--d))]">
+          <header className="enter-fade flex items-center justify-between gap-3 desk:mr-[calc(256.8*var(--d))] desk:ml-[calc(117*var(--d))]">
             <Link
               to="/"
               aria-label="Back to the Empulz Chat home page"
@@ -69,9 +76,9 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
               />
               <span
                 aria-hidden="true"
-                className="-ml-[calc(28*var(--d))] h-[calc(48.23*var(--d))] w-px bg-white/35"
+                className="-ml-[calc(28*var(--d))] h-[calc(48.23*var(--d))] w-px bg-white/35 max-[479px]:hidden"
               />
-              <span className="flex items-center gap-[calc(16*var(--d))] text-[max(15px,calc(24.115*var(--d)))] font-bold-face">
+              <span className="flex items-center gap-[calc(16*var(--d))] max-[479px]:hidden text-[max(15px,calc(24.115*var(--d)))] font-bold-face">
                 <img
                   src={NEW_YEAR_ASSETS.iconChatSignin}
                   alt=""
@@ -80,6 +87,18 @@ export function NewYearAuthLayout(props: AuthPageLayoutProps) {
                 Chat
               </span>
             </Link>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={openPicker}
+                aria-label="Change theme"
+                title="Change theme"
+                className={HEADER_BUTTON}
+              >
+                <Palette className={HEADER_ICON} aria-hidden="true" />
+              </button>
+              <LandingSound className={HEADER_BUTTON} iconClass={HEADER_ICON} />
+            </div>
           </header>
 
           <main className="relative grid w-full items-start gap-7 desk:mt-[calc(50*var(--d))] desk:grid-cols-[calc(1112*var(--d))_calc(551.196*var(--d))] desk:gap-0">

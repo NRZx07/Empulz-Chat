@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MessageComposer } from "../components/messages/message-composer";
+import { MessageList } from "../components/messages/message-list";
 import { MessagePopups } from "../components/messages/message-popups";
 import type { MessageDto } from "../lib/message-cache";
 import { getMessagePreview, showIncomingMessagePopup } from "../lib/message-popup";
@@ -129,5 +130,48 @@ describe("Artwork that follows the mouse", () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(screen.getByTestId("layer").style.transform).toBe("");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Messages sent one after another", () => {
+  it("are one box for the same person, and a new box for someone else", () => {
+    const at = (second: number) => new Date(2026, 11, 25, 18, 34, second).toISOString();
+    const make = (id: string, authorId: string, second: number) =>
+      ({
+        ...message,
+        id,
+        authorId,
+        author: { displayName: authorId },
+        createdAt: at(second),
+      }) as MessageDto;
+    const noop = () => {};
+    const noopAsync = async () => {};
+    const { container } = render(
+      <MessageList
+        messages={[make("a", "u-2", 1), make("b", "u-2", 2), make("c", "u-3", 3)]}
+        hasMore={false}
+        isLoading={false}
+        isError={false}
+        isLoadingOlder={false}
+        currentUserId="u-1"
+        myRole="member"
+        isArchived={false}
+        members={[]}
+        initialLastReadId={null}
+        hasInitialUnread={false}
+        onRetryLoad={noop}
+        onLoadOlder={noopAsync}
+        onRetrySend={noop}
+        onDiscardPending={noop}
+        onSaveEdit={noopAsync}
+        onDeleteMessage={noopAsync}
+        onToggleReaction={noop}
+      />,
+    );
+    const box = (id: string) => container.querySelector(`[data-message-id="${id}"]`);
+    expect(box("a")).toHaveAttribute("data-continues");
+    expect(box("b")).toHaveAttribute("data-grouped");
+    expect(box("b")).not.toHaveAttribute("data-continues");
+    expect(box("c")).not.toHaveAttribute("data-grouped");
   });
 });
