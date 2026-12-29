@@ -236,7 +236,67 @@ export function parseMessageMentions(
 export const MAX_EMOJI_BYTES = 32;
 export const MAX_DISTINCT_REACTIONS_PER_MESSAGE = 20;
 export const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 15;
+export const MAX_ATTACHMENT_MIME_LENGTH = 100;
+export const MIME_TYPE_REGEX = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+export const PREVIEW_IMAGE_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+] as const;
+
+export const PLAYABLE_VIDEO_MIME_TYPES = ["video/mp4", "video/webm"] as const;
+
+export const PLAYABLE_AUDIO_MIME_TYPES = [
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+] as const;
+
+export const INLINE_SAFE_MIME_TYPES = [
+  ...PREVIEW_IMAGE_MIME_TYPES,
+  "application/pdf",
+  "text/plain",
+  ...PLAYABLE_VIDEO_MIME_TYPES,
+  "video/quicktime",
+  ...PLAYABLE_AUDIO_MIME_TYPES,
+] as const;
+
+const PREVIEW_IMAGE_MIME_SET = new Set<string>(PREVIEW_IMAGE_MIME_TYPES);
+const PLAYABLE_VIDEO_MIME_SET = new Set<string>(PLAYABLE_VIDEO_MIME_TYPES);
+const PLAYABLE_AUDIO_MIME_SET = new Set<string>(PLAYABLE_AUDIO_MIME_TYPES);
+const INLINE_SAFE_MIME_SET = new Set<string>(INLINE_SAFE_MIME_TYPES);
+
+export function normalizeAttachmentMimeType(rawMimeType: string | null | undefined): string {
+  const base = (rawMimeType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!base || base.length > MAX_ATTACHMENT_MIME_LENGTH || !MIME_TYPE_REGEX.test(base)) {
+    return "application/octet-stream";
+  }
+  return base;
+}
+
+export function isPreviewImageMimeType(mimeType: string): boolean {
+  return PREVIEW_IMAGE_MIME_SET.has(mimeType.trim().toLowerCase());
+}
+
+export function isPlayableVideoMimeType(mimeType: string): boolean {
+  return PLAYABLE_VIDEO_MIME_SET.has(mimeType.trim().toLowerCase());
+}
+
+export function isPlayableAudioMimeType(mimeType: string): boolean {
+  return PLAYABLE_AUDIO_MIME_SET.has(mimeType.trim().toLowerCase());
+}
+
+export function isInlineSafeMimeType(mimeType: string): boolean {
+  return INLINE_SAFE_MIME_SET.has(mimeType.trim().toLowerCase());
+}
+
 export const ALLOWED_ATTACHMENT_MIME_TYPES = [
   "image/png",
   "image/jpeg",
@@ -277,10 +337,9 @@ export const reactionEmojiSchema = z
     "Invalid emoji reaction: must be a single emoji grapheme (<= 32 UTF-8 bytes)",
   );
 
-export const messageBodySchema = z
+export const optionalMessageBodySchema = z
   .string()
   .trim()
-  .min(1, "Message body is required")
   .max(
     MAX_MESSAGE_BODY_LENGTH,
     `Message body must be at most ${MAX_MESSAGE_BODY_LENGTH} characters`,
@@ -290,10 +349,15 @@ export const messageBodySchema = z
     "Message body contains disallowed control characters",
   );
 
+export const messageBodySchema = optionalMessageBodySchema.refine(
+  (val) => val.length >= 1,
+  "Message body is required",
+);
+
 export const sendMessageSchema = z
   .object({
     clientMsgId: z.string().uuid("Invalid clientMsgId"),
-    body: messageBodySchema,
+    body: optionalMessageBodySchema,
     parentId: z.string().uuid("Invalid parentId").optional(),
     mentions: z
       .array(z.string().uuid("Invalid mentioned userId"))
@@ -308,7 +372,16 @@ export const sendMessageSchema = z
       .optional(),
     isOneTimeView: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.body.length === 0 && (!data.attachmentIds || data.attachmentIds.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["body"],
+        message: "Message body is required",
+      });
+    }
+  });
 
 export const createMessageSchema = sendMessageSchema;
 
@@ -324,13 +397,28 @@ export const presignAttachmentSchema = z
         "File name contains disallowed control characters",
       ),
     fileSize: z.number().int().min(1).max(MAX_ATTACHMENT_SIZE_BYTES),
-    mimeType: z.enum(ALLOWED_ATTACHMENT_MIME_TYPES),
+    mimeType: z
+      .string()
+      .trim()
+      .transform((val) => {
+        const base = val.split(";")[0]?.trim().toLowerCase() ?? "";
+        return base === "" ? "application/octet-stream" : base;
+      })
+      .pipe(
+        z
+          .string()
+          .max(
+            MAX_ATTACHMENT_MIME_LENGTH,
+            `MIME type must be at most ${MAX_ATTACHMENT_MIME_LENGTH} characters`,
+          )
+          .regex(MIME_TYPE_REGEX, "Invalid MIME type format"),
+      ),
   })
   .strict();
 
 export const editMessageSchema = z
   .object({
-    body: messageBodySchema,
+    body: optionalMessageBodySchema,
   })
   .strict();
 

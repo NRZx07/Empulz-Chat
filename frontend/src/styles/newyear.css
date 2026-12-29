@@ -68,7 +68,8 @@
 }
 
 [data-skin="newyear"] body {
-  background: url("../assets/newyear/chat-light.png") center / cover no-repeat fixed var(--app-base);
+  background: url("../assets/newyear/chat-light.webp") center / cover no-repeat fixed
+    var(--app-base);
 }
 
 /* The page background shows through the scrollbar track, so keep it dark beside the dark pages. */
@@ -77,12 +78,12 @@
 }
 
 [data-skin="newyear"].dark body {
-  background-image: url("../assets/newyear/chat-dark.png");
+  background-image: url("../assets/newyear/chat-dark.webp");
 }
 
 [data-skin="newyear"][data-lights="off"].dark body {
   background-image:
-    linear-gradient(rgb(8 7 27 / 0.6), rgb(8 7 27 / 0.6)), url("../assets/newyear/chat-dark.png");
+    linear-gradient(rgb(8 7 27 / 0.6), rgb(8 7 27 / 0.6)), url("../assets/newyear/chat-dark.webp");
 }
 
 /* The chat sits on a tinted, softly blurred sheet, so it stands out from the picture. The blur is on

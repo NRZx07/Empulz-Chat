@@ -255,7 +255,8 @@ export function TodaySummaryCard({
   return (
     <section
       aria-label={`Today in #${channelName}`}
-      className="max-w-[792px] mx-auto w-full px-2.5 sm:px-4 pt-3 shrink-0"
+      data-testid="today-summary-card"
+      className="max-w-[792px] mx-auto w-full px-2.5 sm:px-4 pt-2 sm:pt-3 shrink min-h-0 max-h-[38dvh] sm:max-h-none overflow-y-auto sm:overflow-visible sm:shrink-0"
     >
       {!expanded ? (
         <div className="flex items-center justify-between gap-3 px-4 py-2 glass-card rounded-full shadow-[var(--shadow-sm)]">

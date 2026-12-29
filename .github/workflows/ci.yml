@@ -48,7 +48,6 @@ jobs:
       LOG_LEVEL: error
       WEB_ORIGIN: http://localhost:5173
       DATABASE_MIGRATION_URL: postgresql://postgres:postgres@localhost:5432/empulz_chat_test
-      DATABASE_URL: postgresql://empulz_app:empulz_app_dev_cred@localhost:5432/empulz_chat_test
       VALKEY_URL: redis://localhost:6379
       AUTO_VERIFY_EMAIL: "true"
 
@@ -76,17 +75,26 @@ jobs:
             echo "APP_ENCRYPTION_KEY=$(openssl rand -base64 32)"
           } >> "$GITHUB_ENV"
 
+      - name: Generate ephemeral CI database credentials
+        run: |
+          CI_DB_PASSWORD="$(openssl rand -hex 32)"
+          {
+            echo "CI_DB_PASSWORD=$CI_DB_PASSWORD"
+            echo "DATABASE_URL=postgresql://empulz_app:${CI_DB_PASSWORD}@localhost:5432/empulz_chat_test"
+          } >> "$GITHUB_ENV"
+
       - name: Initialize PostgreSQL runtime role and schema
         run: |
-          PGPASSWORD=postgres psql -h localhost -U postgres -d empulz_chat_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'empulz_app') THEN
-              CREATE ROLE empulz_app WITH LOGIN PASSWORD 'empulz_app_dev_cred'
-                NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-            END IF;
-          END
-          $$;
+          PGPASSWORD=postgres psql -h localhost -U postgres -d empulz_chat_test -v ON_ERROR_STOP=1 -v app_password="$CI_DB_PASSWORD" <<'SQL'
+          SELECT format(
+            'CREATE ROLE empulz_app WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+            :'app_password'
+          )
+          WHERE NOT EXISTS (
+            SELECT 1 FROM pg_roles WHERE rolname = 'empulz_app'
+          )
+          \gexec
+
           GRANT CONNECT ON DATABASE empulz_chat_test TO empulz_app;
           GRANT USAGE ON SCHEMA public TO empulz_app;
           SQL

@@ -7,7 +7,6 @@ const base = {
   isPinned: false,
   isSaved: false,
   isOwn: false,
-  floating: false,
   forceVisible: false,
 };
 

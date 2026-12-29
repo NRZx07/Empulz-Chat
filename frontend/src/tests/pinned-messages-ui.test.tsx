@@ -126,6 +126,7 @@ describe("Phase 3.2 Pinned Messages Web UI Tests", () => {
     useAuthStore.setState({ status: "authed", user: USER_1, accessToken: "token" });
     useUiStore.setState({
       sidebarOpen: true,
+      highlightedMessageId: null,
       drawerOpen: false,
       pinsOpen: false,
       activeThreadParentId: null,
@@ -259,6 +260,49 @@ describe("Phase 3.2 Pinned Messages Web UI Tests", () => {
       expect(within(drawer).queryByTestId(`pinned-item-${MSG_PINNED}`)).not.toBeInTheDocument();
     });
     expect(screen.getByTestId("channel-pins-count")).toHaveTextContent("1");
+  });
+
+  it("loads older messages until a pinned message that is not loaded yet can be shown", async () => {
+    stubDefaultFetch();
+    const answer = globalThis.fetch;
+    const id = (n: number) => `01936b8e-7c00-7000-8000-0000000001${String(n).padStart(2, "0")}`;
+    const message = (n: number): MessageDto => ({
+      ...UNPINNED_MSG_FIXTURE,
+      id: id(n),
+      seq: n,
+      clientMsgId: undefined,
+      body: `Message ${n}`,
+    });
+    const before: Array<string | null> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const u = new URL(String(url), "http://localhost");
+        if (u.pathname.endsWith("/pins")) {
+          return makeJsonResponse({ pinnedMessages: [{ ...message(1), pinnedAt: "2026-11-29" }] });
+        }
+        if (!u.pathname.endsWith(`/channels/${CH_ID}/messages`)) return answer(url, init);
+        before.push(u.searchParams.get("before"));
+        const last = u.searchParams.get("before") ? Number(before.at(-1)!.slice(-2)) - 1 : 6;
+        return makeJsonResponse({
+          messages: [message(last - 1), message(last)],
+          hasMore: last > 2,
+        });
+      }),
+    );
+    renderShell();
+    await screen.findByText("Message 6");
+    expect(document.querySelector(`[data-message-id="${id(1)}"]`)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("channel-pins-button"));
+    const drawer = await screen.findByTestId("pinned-messages-drawer");
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Jump to message" }));
+
+    await waitFor(() => {
+      const row = document.querySelector(`[data-message-id="${id(1)}"]`);
+      expect(row?.querySelector(".flash-jump-highlight")).toBeTruthy();
+    });
+    expect(before).toEqual([null, id(5), id(3)]);
   });
 
   it("updates pinned state live on message.pinned and message.unpinned WS frames", async () => {

@@ -269,7 +269,7 @@ describe("Phase 7.2 Advanced Search Operators & Jump Highlight UI Tests", () => 
     await waitFor(() => {
       const targetMsg = document.querySelector('[data-message-id="msg-jump-1"]');
       expect(targetMsg).not.toBeNull();
-      expect(targetMsg!.className).toContain("flash-jump-highlight");
+      expect(targetMsg!.querySelector(".flash-jump-highlight")).not.toBeNull();
       expect(scrollIntoViewMock).toHaveBeenCalled();
     });
     expect(useUiStore.getState().highlightedMessageId).toBe("msg-jump-1");

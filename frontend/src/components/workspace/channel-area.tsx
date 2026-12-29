@@ -14,8 +14,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   NotebookPen,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pencil,
   Pin,
   Search,
@@ -32,7 +30,9 @@ import { ChannelPermissionsModal } from "./channel-permissions-modal";
 import { CatchMeUpModal } from "../ai/catch-me-up-modal";
 import { TodaySummaryCard } from "./today-summary-card";
 import { useHiddenMessagesStore } from "../../stores/hidden-messages";
-import { signOut } from "../../lib/sign-out";
+import { FileDropOverlay } from "../ui/file-drop-overlay";
+import { useFileDropZone } from "../../lib/file-drop";
+import type { MessageComposerHandle } from "../messages/message-composer";
 import { getAvatarTone } from "../../lib/avatar-colors";
 // import { PinnedMeetingDrawer } from "./pinned-meeting-drawer";
 import { MeetingBanner } from "../../features/meetings/MeetingBanner";
@@ -107,7 +107,12 @@ import {
 import { useUiStore } from "../../stores/ui";
 import { MessageList } from "../messages/message-list";
 import { AvatarContent } from "../ui/avatar-content";
+import { useDismiss } from "../../hooks/useDismiss";
+import { AccountMenu } from "./account-menu";
 import { MessageComposer } from "../messages/message-composer";
+
+// shortcut: a jump loads every message in between, at most 5000; beyond that the API needs an "around" cursor
+const MAX_JUMP_PAGES = 50;
 
 interface ChannelAreaProps {
   workspaceId: string;
@@ -168,7 +173,6 @@ export function ChannelArea({
   const typingKey = channelTypingKey(workspaceId, channel.id);
   const typingUserIds = useRealtimeStore((s) => s.typingByChannel[typingKey]);
 
-  const drawerOpen = useUiStore((s) => s.drawerOpen);
   const toggleDrawer = useUiStore((s) => s.toggleDrawer);
   const pinsOpen = useUiStore((s) => s.pinsOpen);
   const togglePins = useUiStore((s) => s.togglePins);
@@ -180,8 +184,6 @@ export function ChannelArea({
   const setSearchOpen = useUiStore((s) => s.setSearchOpen);
   const triggerJumpHighlight = useUiStore((s) => s.triggerJumpHighlight);
   const [catchMeUpOpen, setCatchMeUpOpen] = useState(false);
-  const sidebarOpen = useUiStore((s) => s.sidebarOpen);
-  const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const showToast = useUiStore((s) => s.showToast);
 
   const [editingTopic, setEditingTopic] = useState(false);
@@ -191,6 +193,9 @@ export function ChannelArea({
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const settingsMenuRef = useDismiss<HTMLDivElement>(settingsMenuOpen, () =>
+    setSettingsMenuOpen(false),
+  );
   const [isArchiving, setIsArchiving] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -593,6 +598,64 @@ export function ChannelArea({
     }
   };
 
+  // Jump to a message that is not loaded yet (pins, search, saved items): load older pages up to it
+  const highlightedMessageId = useUiStore((s) => s.highlightedMessageId);
+  const canJump = messagesQuery.isSuccess && !messagesQuery.isFetching;
+  const jumpTargetRef = useRef<string | null>(null);
+  const jumpRunRef = useRef(0);
+  useEffect(
+    () => () => {
+      jumpTargetRef.current = null;
+      jumpRunRef.current += 1;
+    },
+    [channel.id],
+  );
+  useEffect(() => {
+    // The highlight ends after a moment, the first messages may take longer to arrive
+    if (highlightedMessageId) jumpTargetRef.current = highlightedMessageId;
+    const target = jumpTargetRef.current;
+    if (!target || !canJump) return;
+    jumpTargetRef.current = null;
+    const run = ++jumpRunRef.current;
+
+    const loadUpToTarget = async () => {
+      for (let page = 0; page < MAX_JUMP_PAGES; page += 1) {
+        const cache = queryClient.getQueryData<ChannelMessageCache>(cacheKey);
+        if (cache?.messages.some((m) => m.id === target)) {
+          if (useUiStore.getState().highlightedMessageId !== target) triggerJumpHighlight(target);
+          return;
+        }
+        const oldest = cache?.messages.find((m) => !m.optimisticStatus);
+        // Not a message of this list, e.g. a thread reply
+        if (!cache?.hasMore || !oldest || oldest.id < target) return;
+        setIsLoadingOlder(true);
+        const older = await listMessages(workspaceId, channel.id, {
+          before: oldest.id,
+          limit: 100,
+        });
+        if (jumpRunRef.current !== run) return;
+        queryClient.setQueryData<ChannelMessageCache>(cacheKey, (prev) =>
+          mergePage(prev, older.messages, { hasMore: older.hasMore }),
+        );
+      }
+      showToast("That message is too far back to jump to", "error");
+    };
+    loadUpToTarget()
+      .catch((err: unknown) =>
+        showToast(err instanceof Error ? err.message : "Could not load that message", "error"),
+      )
+      .finally(() => setIsLoadingOlder(false));
+  }, [
+    highlightedMessageId,
+    canJump,
+    cacheKey,
+    channel.id,
+    queryClient,
+    showToast,
+    triggerJumpHighlight,
+    workspaceId,
+  ]);
+
   const handleSaveEdit = async (messageId: string, newBody: string) => {
     try {
       const updated = await editMessage(workspaceId, channel.id, messageId, newBody);
@@ -798,16 +861,40 @@ export function ChannelArea({
 
   const noopMeetingAsync = async () => {};
 
-  const handleSignOut = async () => {
-    await signOut();
-    navigate("/login");
-  };
+  const mainComposerRef = useRef<MessageComposerHandle | null>(null);
+  const currentMemberTimeout =
+    membersQuery.data?.find((m) => m.id === currentUserId)?.timeoutUntil ?? null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!currentMemberTimeout) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [currentMemberTimeout]);
+  const isTimedOut = Boolean(
+    currentMemberTimeout && new Date(currentMemberTimeout).getTime() > nowMs,
+  );
+  const canDropFiles =
+    !isVirtualMeetingChannel &&
+    !isRestrictedMeetingRoute &&
+    Boolean(workspaceId) &&
+    channel.isMember &&
+    !isArchived &&
+    !(Boolean(!isDm && channel.isFrozen) && !isAdminOrOwner) &&
+    !(Boolean(!isDm && channel.isAnnouncement) && !isAdminOrOwner) &&
+    !isTimedOut;
+  const { isDragOver: isChannelDragOver, dragProps: channelDragProps } = useFileDropZone({
+    enabled: canDropFiles,
+    onFiles: (files) => mainComposerRef.current?.addFiles(files),
+    onFolderRejected: () => mainComposerRef.current?.showNotice("Folders can't be attached"),
+  });
 
   return (
     <main
       id="main-content"
+      {...channelDragProps}
       className="flex-1 min-w-0 lg:min-w-[480px] h-full flex flex-col relative"
     >
+      <FileDropOverlay visible={isChannelDragOver} />
       {isRestrictedMeetingRoute ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
           <div className="restricted-state">
@@ -831,20 +918,6 @@ export function ChannelArea({
                   <Menu className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-                title={sidebarOpen ? "Collapse navigation sidebar" : "Expand navigation sidebar"}
-                className="absolute left-0.5 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 hidden lg:inline-flex p-0.5 rounded-[var(--radius-row)] text-[var(--text-secondary)] hover:text-text hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
-              >
-                {sidebarOpen ? (
-                  <PanelLeftClose className="h-3.5 w-3.5" />
-                ) : (
-                  <PanelLeftOpen className="h-3.5 w-3.5" />
-                )}
-              </button>
-
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 min-w-0">
                   {isDm ? (
@@ -1059,15 +1132,11 @@ export function ChannelArea({
                   <Search className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
 
-                <button
-                  type="button"
-                  onClick={toggleDrawer}
-                  aria-label={drawerOpen ? "Close members drawer" : "Open members drawer"}
-                  aria-pressed={drawerOpen}
-                  title="View Channel Members"
-                  className={`inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-                    drawerOpen ? "bg-primary text-primary-foreground border-primary" : "glass-chip"
-                  }`}
+                {/* Only shows who is here; the members list opens from the menu next to it */}
+                <span
+                  role="img"
+                  aria-label={`${memberCount} ${memberCount === 1 ? "member" : "members"}`}
+                  className="inline-flex items-center gap-1.5 h-8 pl-1.5 pr-3 rounded-full border text-xs font-semibold bg-primary text-primary-foreground border-primary cursor-default select-none"
                 >
                   {membersQuery.data && membersQuery.data.length > 0 ? (
                     <span className="flex items-center -space-x-1.5">
@@ -1081,12 +1150,12 @@ export function ChannelArea({
                       ))}
                     </span>
                   ) : (
-                    <Users className="h-3.5 w-3.5 text-primary" />
+                    <Users className="h-3.5 w-3.5" />
                   )}
                   <span className="text-[12px] tabular-nums">{memberCount}</span>
-                </button>
+                </span>
 
-                <div className="relative">
+                <div ref={settingsMenuRef} className="relative">
                   <button
                     type="button"
                     data-testid="channel-settings-menu-button"
@@ -1126,6 +1195,18 @@ export function ChannelArea({
                             {savedMessageIds.size}
                           </span>
                         )}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          toggleDrawer();
+                        }}
+                        className="w-full flex items-center gap-2 text-left px-3 py-1.5 rounded-[var(--radius-row)] hover:bg-[var(--bg-hover)] text-text cursor-pointer"
+                      >
+                        <Users className="h-3.5 w-3.5 text-primary" />
+                        <span>{isDm ? "People in this chat" : "Channel members"}</span>
                       </button>
                       {!isDm && canEditTopic && (
                         <button
@@ -1198,18 +1279,10 @@ export function ChannelArea({
                 </div>
               </div>
             )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid="header-sign-out"
-              onClick={() => void handleSignOut()}
-              className="gap-1.5 text-xs shrink-0 @max-[420px]:px-2"
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
+            <AccountMenu
+              workspaceId={workspaceId}
+              member={membersQuery.data?.find((m) => m.id === currentUserId)}
+            />
           </header>
 
           {/* Realtime status banners */}
@@ -1425,6 +1498,8 @@ export function ChannelArea({
               {/* Message Composer */}
               <MessageComposer
                 key={`composer-${channel.id}`}
+                composerHandleRef={mainComposerRef}
+                enableGlobalPaste={true}
                 workspaceId={workspaceId}
                 channelId={channel.id}
                 channelName={displayName}

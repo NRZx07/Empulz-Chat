@@ -6,10 +6,10 @@ const STORAGE_KEY = "newyear-landing-sound";
 const VOLUME = 0.4;
 const FIRST_ACTIONS = ["pointerdown", "pointerup", "click", "keydown"] as const;
 
-/** Turning it off counts for this visit only: the next time the site is opened it is on again. */
-function isTurnedOff(): boolean {
+/** Turning it on counts for this visit only: the next time the site is opened it is muted again. */
+function isTurnedOn(): boolean {
   try {
-    return window.sessionStorage.getItem(STORAGE_KEY) === "off";
+    return window.sessionStorage.getItem(STORAGE_KEY) === "on";
   } catch {
     return false;
   }
@@ -25,13 +25,14 @@ function remember(isOn: boolean): void {
 
 /**
  * Music of the New Year landing, sign-in and sign-up pages, with its on/off button.
- * It is on when the site opens.
- * Browsers may refuse sound before the first tap, click or key press; then it starts with that one.
+ * It is muted when the site opens.
+ * Once turned on, browsers may still refuse sound after a reload until the first tap, click or key
+ * press; then it starts with that one.
  */
 export function LandingSound({ className, iconClass }: { className: string; iconClass: string }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [isOn, setIsOn] = useState(() => !isTurnedOff());
+  const [isOn, setIsOn] = useState(isTurnedOn);
   const isWantedRef = useRef(isOn);
   const [isPlaying, setIsPlaying] = useState(false);
 

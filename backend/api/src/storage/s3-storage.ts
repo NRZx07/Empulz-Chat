@@ -7,7 +7,11 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { MAX_ATTACHMENT_SIZE_BYTES } from "@empulz/shared";
-import type { PresignedUploadPayload, StorageService } from "./storage-service.js";
+import type {
+  DownloadPresignOptions,
+  PresignedUploadPayload,
+  StorageService,
+} from "./storage-service.js";
 import { StorageEmptyPayloadError, StoragePayloadTooLargeError } from "./storage-service.js";
 
 export const S3_UPLOAD_EXPIRES_IN_SECONDS = 900; // 15 minutes
@@ -113,7 +117,7 @@ export function createS3StorageService(
       return { uploadToken: "", uploadUrl };
     },
 
-    async createDownloadPresignedUrl(storageKey: string) {
+    async createDownloadPresignedUrl(storageKey: string, options?: DownloadPresignOptions) {
       if (!isValidStorageKey(storageKey)) {
         return null;
       }
@@ -121,6 +125,12 @@ export function createS3StorageService(
       const command = new GetObjectCommand({
         Bucket: config.bucket,
         Key: storageKey,
+        ...(options?.responseContentType
+          ? { ResponseContentType: options.responseContentType }
+          : {}),
+        ...(options?.responseContentDisposition
+          ? { ResponseContentDisposition: options.responseContentDisposition }
+          : {}),
       });
 
       return presign(client, command, {

@@ -39,6 +39,7 @@ import {
   buildAttachmentUrl,
   createStorageService,
   createSafeStorageKey,
+  resolveDownloadHeaders,
   StorageEmptyPayloadError,
   StoragePayloadTooLargeError,
 } from "./storage-service.js";
@@ -137,11 +138,6 @@ function sharedItemsSql(type: ListFilesQuery["type"], sort: ListFilesQuery["sort
 
 function avatarStorageKey(userId: string): string {
   return `avatar--${userId}.webp`;
-}
-
-function sanitizeHeaderFilename(fileName: string): string {
-  const base = path.basename(fileName).replace(/["\r\n\\]/g, "_");
-  return base || "download";
 }
 
 export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = async (
@@ -694,6 +690,10 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
+      let resolvedMeta: { mimeType: string; fileName: string } | null = null;
+      const forceAttachment =
+        decodedKey.startsWith("export--") || decodedKey.startsWith("ws-export--");
+
       if (decodedKey.startsWith("export--")) {
         const exportRes = await db.query(
           `SELECT id FROM data_export_jobs
@@ -784,7 +784,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             );
             const memberRole = memberRes.rows[0]?.role;
             if (!memberRole) {
-              return "denied" as const;
+              return { status: "denied" as const };
             }
 
             const attRes = await client.query<{
@@ -792,8 +792,12 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               status: string;
               uploader_id: string;
               message_id: string | null;
+              mime_type: string;
+              file_name: string;
+              thumbnail_storage_key: string | null;
             }>(
-              `SELECT quarantine_status, status, uploader_id, message_id
+              `SELECT quarantine_status, status, uploader_id, message_id,
+                      mime_type, file_name, thumbnail_storage_key
                FROM attachments
                WHERE (storage_key = $1 OR thumbnail_storage_key = $1)
                  AND workspace_id = $2
@@ -802,14 +806,20 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             );
             const att = attRes.rows[0];
             if (!att) {
-              return "denied" as const;
+              return { status: "denied" as const };
             }
             if (att.quarantine_status === "infected") {
-              return "infected" as const;
+              return { status: "infected" as const };
             }
             if (att.status !== "ready") {
-              return "denied" as const;
+              return { status: "denied" as const };
             }
+
+            const isThumbnail = decodedKey === att.thumbnail_storage_key;
+            const meta = {
+              mimeType: isThumbnail ? "image/webp" : att.mime_type,
+              fileName: att.file_name,
+            };
 
             if (att.message_id) {
               const msgRes = await client.query<{ channel_id: string }>(
@@ -820,7 +830,7 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               );
               const channelId = msgRes.rows[0]?.channel_id;
               if (!channelId) {
-                return "denied" as const;
+                return { status: "denied" as const };
               }
               const channelCheck = await canAccessChannel(
                 client,
@@ -831,16 +841,18 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
                 channelId,
                 "read",
               );
-              return channelCheck.allowed ? ("allowed" as const) : ("denied" as const);
+              return channelCheck.allowed
+                ? { status: "allowed" as const, meta }
+                : { status: "denied" as const };
             }
 
             return att.uploader_id === sessionPrincipal.userId
-              ? ("allowed" as const)
-              : ("denied" as const);
+              ? { status: "allowed" as const, meta }
+              : { status: "denied" as const };
           },
         );
 
-        if (accessOutcome === "infected") {
+        if (accessOutcome.status === "infected") {
           return reply.status(403).send({
             error: {
               code: "ATTACHMENT_INFECTED",
@@ -849,11 +861,12 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             },
           });
         }
-        if (accessOutcome !== "allowed") {
+        if (accessOutcome.status !== "allowed") {
           return reply.status(404).send({
             error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
           });
         }
+        resolvedMeta = accessOutcome.meta;
       }
 
       if (storageService.driver === "s3") {
@@ -863,7 +876,15 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
           });
         }
-        const presignedUrl = await storageService.createDownloadPresignedUrl(decodedKey);
+        const headers = resolveDownloadHeaders(
+          resolvedMeta?.mimeType ?? "application/octet-stream",
+          resolvedMeta?.fileName ?? path.basename(decodedKey),
+          forceAttachment,
+        );
+        const presignedUrl = await storageService.createDownloadPresignedUrl(decodedKey, {
+          responseContentType: headers.contentType,
+          responseContentDisposition: headers.contentDisposition,
+        });
         if (!presignedUrl) {
           return reply.status(404).send({
             error: { code: "NOT_FOUND", message: "File not found", requestId: request.id },
@@ -879,16 +900,16 @@ export const storageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         });
       }
 
-      const safeFileName = sanitizeHeaderFilename(download.fileName);
-      const disposition =
-        download.mimeType === "application/zip" || decodedKey.startsWith("export--")
-          ? "attachment"
-          : "inline";
+      const headers = resolveDownloadHeaders(
+        resolvedMeta?.mimeType ?? download.mimeType,
+        resolvedMeta?.fileName ?? download.fileName,
+        forceAttachment,
+      );
 
-      reply.header("Content-Type", download.mimeType);
+      reply.header("Content-Type", headers.contentType);
       reply.header("Content-Length", String(download.size));
       reply.header("X-Content-Type-Options", "nosniff");
-      reply.header("Content-Disposition", `${disposition}; filename="${safeFileName}"`);
+      reply.header("Content-Disposition", headers.contentDisposition);
       reply.header("Cache-Control", "private, max-age=3600");
 
       return reply.send(download.stream);

@@ -851,9 +851,11 @@ export function MessageSearchModal({
                       </time>
                     </div>
 
-                    <p className="text-[13.5px] text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                      {renderHighlightedBody(item.body, highlightTextQuery)}
-                    </p>
+                    {item.body.trim().length > 0 && (
+                      <p className="text-[13.5px] text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                        {renderHighlightedBody(item.body, highlightTextQuery)}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">

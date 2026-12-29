@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Loader2, Moon, Plus, Settings, Sun } from "lucide-react";
 import { createWorkspaceSchema } from "@empulz/shared";
 import { LightsSwitch } from "../newyear/lights-switch";
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import {
   clearWorkspaceCache,
   createWorkspace,
+  listWorkspaceMembers,
   setLastWorkspaceId,
   workspaceKeys,
   type WorkspaceDto,
@@ -17,7 +18,7 @@ import { useAuthStore } from "../../stores/auth";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useThemeStore } from "../../stores/theme";
 import { AvatarContent } from "../ui/avatar-content";
-import { useUiStore } from "../../stores/ui";
+import { StatusModal } from "./status-modal";
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -25,6 +26,54 @@ function getInitials(name: string): string {
     return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
   }
   return name.trim().slice(0, 2).toUpperCase() || "W";
+}
+
+/** The user's own avatar: opens the custom status. */
+function StatusButton({ workspaceId }: { workspaceId: string }) {
+  const user = useAuthStore((s) => s.user);
+  const isOnline = useRealtimeStore((s) =>
+    Boolean(user && (s.presenceByWorkspace[workspaceId]?.[user.id] ?? s.status === "open")),
+  );
+  const [isOpen, setIsOpen] = useState(false);
+  const membersQuery = useQuery({
+    queryKey: workspaceKeys.members(workspaceId),
+    queryFn: () => listWorkspaceMembers(workspaceId),
+    enabled: Boolean(workspaceId),
+    retry: false,
+  });
+  if (!user) return null;
+  const member = membersQuery.data?.find((m) => m.id === user.id);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        aria-label="Set custom status"
+        title={`${user.displayName} (${isOnline ? "online" : "offline"}) • Set custom status`}
+        className="relative group shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      >
+        <span className="w-10 h-10 rounded-full brand-fill font-semibold text-[13px] flex items-center justify-center shadow-[var(--shadow-sm)] group-hover:scale-105 transition-transform">
+          <AvatarContent userId={user.id}>{getInitials(user.displayName)}</AvatarContent>
+        </span>
+        <span
+          aria-hidden="true"
+          className={`w-3.5 h-3.5 rounded-full ring-[2.5px] ring-[var(--bg-elevated)] absolute -bottom-0.5 -right-0.5 ${
+            isOnline ? "bg-forest" : "bg-muted"
+          }`}
+        />
+      </button>
+      <StatusModal
+        key={`${user.id}-${member?.customStatusEmoji ?? ""}-${member?.customStatusText ?? ""}`}
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        workspaceId={workspaceId}
+        currentUserId={user.id}
+        initialEmoji={member?.customStatusEmoji}
+        initialText={member?.customStatusText}
+      />
+    </>
+  );
 }
 
 interface WorkspaceRailProps {
@@ -46,20 +95,13 @@ export function WorkspaceRail({
   const railRefs = useRef<Array<HTMLAnchorElement | HTMLButtonElement | null>>([]);
 
   const currentUser = useAuthStore((s) => s.user);
-  const presenceMap = useRealtimeStore((s) => s.presenceByWorkspace[activeWorkspaceId]);
-  const realtimeStatus = useRealtimeStore((s) => s.status);
   const effectiveTheme = useThemeStore((s) => s.effectiveTheme);
   const setTheme = useThemeStore((s) => s.setTheme);
-  const setStatusModalOpen = useUiStore((s) => s.setStatusModalOpen);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [wsName, setWsName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-
-  const isUserOnline = Boolean(
-    currentUser?.id && (presenceMap?.[currentUser.id] ?? realtimeStatus === "open"),
-  );
 
   const handleKeyDown = (index: number, e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
@@ -173,18 +215,10 @@ export function WorkspaceRail({
         )}
       </div>
 
-      {/* Bottom Controls: Settings, Theme Toggle & User Presence Avatar */}
+      {/* Bottom Controls: Theme Toggle, Settings & Status */}
       <div className="flex flex-col items-center gap-3 pt-3">
         {/* First, so the buttons below stay in place when it comes and goes with dark mode */}
         <LightsSwitch />
-        <Link
-          to="/settings/profile"
-          aria-label="Profile and session settings"
-          title="Settings"
-          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-        >
-          <Settings className="h-4 w-4" aria-hidden="true" />
-        </Link>
         <button
           type="button"
           onClick={() => setTheme(effectiveTheme === "dark" ? "light" : "dark")}
@@ -198,28 +232,15 @@ export function WorkspaceRail({
             <Moon className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
-
-        {currentUser && (
-          <button
-            type="button"
-            onClick={() => setStatusModalOpen(true)}
-            aria-label="User profile and status"
-            title={`${currentUser.displayName} (${isUserOnline ? "online" : "offline"}) • Click to update status`}
-            className="relative group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-full cursor-pointer"
-          >
-            <div className="w-10 h-10 rounded-full brand-fill font-semibold text-[13px] flex items-center justify-center shadow-[var(--shadow-sm)] group-hover:scale-105 transition-transform">
-              <AvatarContent userId={currentUser.id}>
-                {getInitials(currentUser.displayName)}
-              </AvatarContent>
-            </div>
-            <span
-              aria-hidden="true"
-              className={`w-3.5 h-3.5 rounded-full ring-[2.5px] ring-[var(--bg-elevated)] absolute -bottom-0.5 -right-0.5 ${
-                isUserOnline ? "bg-forest" : "bg-muted"
-              }`}
-            />
-          </button>
-        )}
+        <Link
+          to="/settings/profile"
+          aria-label="Profile and session settings"
+          title="Settings"
+          className="glass-chip h-9 w-9 shrink-0 rounded-full hover:text-primary flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <Settings className="h-4 w-4" aria-hidden="true" />
+        </Link>
+        <StatusButton workspaceId={activeWorkspaceId} />
       </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

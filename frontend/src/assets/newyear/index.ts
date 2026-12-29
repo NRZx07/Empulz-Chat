@@ -8,17 +8,17 @@ import featureMeetings from "./feature-meetings.svg";
 import iconChatSignin from "./icon-chat-signin.svg";
 import iconEye from "./icon-eye.svg";
 import iconWand from "./icon-wand.svg";
-import chatLight from "./chat-light.png";
-import landingAiPreview from "./landing-ai-preview.png";
+import chatLight from "./chat-light.webp";
+import landingAiPreview from "./landing-ai-preview.webp";
 import landingBackground from "./landing-background.webp";
 import landingChatLockup from "./landing-chat-lockup.webp";
-import landingChatMark from "./landing-chat-mark.png";
+import landingChatMark from "./landing-chat-mark.webp";
 import landingDevices from "./landing-devices.webp";
-import landingEmpulz from "./landing-empulz.png";
-import previewDefault from "./preview-default.png";
+import landingEmpulz from "./landing-empulz.webp";
+import previewDefault from "./preview-default.webp";
 import previewNewYear from "./preview-newyear.webp";
-import signin from "./signin.png";
-import wordmarkSignin from "./wordmark-signin.png";
+import signin from "./signin.webp";
+import wordmarkSignin from "./wordmark-signin.webp";
 
 export const NEW_YEAR_ASSETS = {
   avatar,

@@ -5,7 +5,7 @@ import path from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Redis } from "ioredis";
-import { MAX_ATTACHMENT_SIZE_BYTES, type ServerEnv } from "@empulz/shared";
+import { isInlineSafeMimeType, MAX_ATTACHMENT_SIZE_BYTES, type ServerEnv } from "@empulz/shared";
 import { createS3StorageService } from "./s3-storage.js";
 
 export const STORAGE_UPLOAD_KEY_PREFIX = "storage:upload:";
@@ -71,6 +71,31 @@ interface StoredFileMeta {
   size: number;
 }
 
+export interface DownloadPresignOptions {
+  responseContentType?: string;
+  responseContentDisposition?: string;
+}
+
+export function resolveDownloadHeaders(
+  mimeType: string,
+  fileName: string,
+  forceAttachment = false,
+): { contentType: string; contentDisposition: string } {
+  const safeInline = !forceAttachment && isInlineSafeMimeType(mimeType);
+  const contentType = safeInline ? mimeType.trim().toLowerCase() : "application/octet-stream";
+  const dispositionType = safeInline ? "inline" : "attachment";
+  const base = path.basename(fileName || "download") || "download";
+  const asciiSafe = base.replace(/[^\x20-\x7E]/g, "_").replace(/["\r\n\\;]/g, "_") || "download";
+  const utf8Encoded = encodeURIComponent(base).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return {
+    contentType,
+    contentDisposition: `${dispositionType}; filename="${asciiSafe}"; filename*=UTF-8''${utf8Encoded}`,
+  };
+}
+
 export interface StorageService {
   readonly driver: "local" | "s3";
   readonly storageDir?: string;
@@ -78,7 +103,10 @@ export interface StorageService {
     uploadToken: string;
     uploadUrl: string;
   }>;
-  createDownloadPresignedUrl(storageKey: string): Promise<string | null>;
+  createDownloadPresignedUrl(
+    storageKey: string,
+    options?: DownloadPresignOptions,
+  ): Promise<string | null>;
   createPresignedUpload(payload: PresignedUploadPayload): Promise<{
     uploadToken: string;
     uploadUrl: string;

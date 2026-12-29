@@ -240,7 +240,7 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
       method: "PUT",
       headers: {
         origin: config.WEB_ORIGIN,
-        "content-type": mimeType,
+        "content-type": mimeType || "application/octet-stream",
       },
       body: new Uint8Array(content),
     });
@@ -267,9 +267,9 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
       url: `/api/v1/workspaces/${workspaceId}/attachments/presign`,
       headers: authed(alice.token, true),
       payload: {
-        fileName: "payload.exe",
+        fileName: "payload.bin",
         fileSize: 512,
-        mimeType: "application/x-msdownload",
+        mimeType: "not-a-mime",
       },
     });
     expect(badMime.statusCode).toBe(400);
@@ -729,5 +729,244 @@ describe("Attachments Presigned Upload & Message Linking Integration Tests (DC-S
       DELETE: false,
       TRUNCATE: false,
     });
+  });
+
+  it("supports attachment-only messages, empty-body edits with attachments, and forces attachment disposition for HTML/SVG/docs", async () => {
+    const alice = await createTestUser("alice@att-alltypes.test", "Alice");
+    const bob = await createTestUser("bob@att-alltypes.test", "Bob");
+    const ws = await createWorkspace(alice.token, "All Types WS");
+
+    // 1. No text and no attachment -> 400
+    const emptyNoAttach = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "   ",
+      },
+    });
+    expect(emptyNoAttach.statusCode).toBe(400);
+
+    // 2. Attachment only (empty body) -> 201
+    const htmlFile = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "page.html",
+      "text/html",
+      Buffer.from("<html><script>alert(1)</script></html>"),
+    );
+    const attachOnly = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "",
+        attachmentIds: [htmlFile.attachmentId],
+      },
+    });
+    expect(attachOnly.statusCode).toBe(201);
+    const attachOnlyMsg = attachOnly.json<{ message: { id: string; body: string } }>().message;
+    expect(attachOnlyMsg.body).toBe("");
+
+    // 3. Edit text-only message to empty -> 400; edit attachment message with text -> empty -> 200
+    const textOnly = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "Plain text",
+      },
+    });
+    expect(textOnly.statusCode).toBe(201);
+    const textOnlyId = textOnly.json<{ message: { id: string } }>().message.id;
+
+    const editTextToEmpty = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages/${textOnlyId}`,
+      headers: authed(alice.token, true),
+      payload: { body: "" },
+    });
+    expect(editTextToEmpty.statusCode).toBe(400);
+
+    const svgFile = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "icon.svg",
+      "image/svg+xml",
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'),
+    );
+    const attachWithText = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "With caption",
+        attachmentIds: [svgFile.attachmentId],
+      },
+    });
+    expect(attachWithText.statusCode).toBe(201);
+    const attachWithTextId = attachWithText.json<{ message: { id: string } }>().message.id;
+
+    const editAttachToEmpty = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages/${attachWithTextId}`,
+      headers: authed(alice.token, true),
+      payload: { body: "   " },
+    });
+    expect(editAttachToEmpty.statusCode).toBe(200);
+    expect(editAttachToEmpty.json<{ message: { body: string } }>().message.body).toBe("");
+
+    // 4. Upload and download .html, .svg, .docx, .xlsx, .mp4, .mp3, and empty MIME type
+    const cases: Array<{
+      name: string;
+      mime: string;
+      expectedContentType: string;
+      expectedDisposition: "inline" | "attachment";
+    }> = [
+      {
+        name: "doc.docx",
+        mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        expectedContentType: "application/octet-stream",
+        expectedDisposition: "attachment",
+      },
+      {
+        name: "sheet.xlsx",
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        expectedContentType: "application/octet-stream",
+        expectedDisposition: "attachment",
+      },
+      {
+        name: "clip.mp4",
+        mime: "video/mp4",
+        expectedContentType: "video/mp4",
+        expectedDisposition: "inline",
+      },
+      {
+        name: "song.mp3",
+        mime: "audio/mpeg",
+        expectedContentType: "audio/mpeg",
+        expectedDisposition: "inline",
+      },
+      {
+        name: "noext",
+        mime: "",
+        expectedContentType: "application/octet-stream",
+        expectedDisposition: "attachment",
+      },
+    ];
+
+    // Check HTML and SVG downloads directly
+    const htmlDl = await app.inject({
+      method: "GET",
+      url: htmlFile.attachment.url,
+      headers: { cookie: alice.fileCookie },
+    });
+    expect(htmlDl.statusCode).toBe(200);
+    expect(htmlDl.headers["content-type"]).toBe("application/octet-stream");
+    expect(htmlDl.headers["content-disposition"]).toMatch(/^attachment;/);
+
+    const svgDl = await app.inject({
+      method: "GET",
+      url: svgFile.attachment.url,
+      headers: { cookie: alice.fileCookie },
+    });
+    expect(svgDl.statusCode).toBe(200);
+    expect(svgDl.headers["content-type"]).toBe("application/octet-stream");
+    expect(svgDl.headers["content-disposition"]).toMatch(/^attachment;/);
+
+    for (const c of cases) {
+      const uploaded = await uploadAndComplete(
+        ws.workspaceId,
+        alice.token,
+        c.name,
+        c.mime,
+        Buffer.from(`payload-${c.name}`),
+      );
+      const dl = await app.inject({
+        method: "GET",
+        url: uploaded.attachment.url,
+        headers: { cookie: alice.fileCookie },
+      });
+      expect(dl.statusCode).toBe(200);
+      expect(dl.headers["content-type"]).toBe(c.expectedContentType);
+      expect(dl.headers["content-disposition"]).toMatch(new RegExp(`^${c.expectedDisposition};`));
+    }
+
+    // 5. Someone else's attachment id is rejected (Bob cannot use Alice's unlinked attachment)
+    const aliceUnlinked = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "secret.txt",
+      "text/plain",
+      Buffer.from("secret"),
+    );
+    await addMember(ws.workspaceId, alice.token, bob.token);
+
+    const bobHijack = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(bob.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "",
+        attachmentIds: [aliceUnlinked.attachmentId],
+      },
+    });
+    expect(bobHijack.statusCode).toBe(400);
+  });
+
+  it("accepts 15 attachments on one message and refuses 16", async () => {
+    const alice = await createTestUser("alice@att-15.test", "Alice");
+    const ws = await createWorkspace(alice.token, "Fifteen Files WS");
+
+    const ids15: string[] = [];
+    for (let i = 0; i < 15; i += 1) {
+      const uploaded = await uploadAndComplete(
+        ws.workspaceId,
+        alice.token,
+        `file-${i}.txt`,
+        "text/plain",
+        Buffer.from(`content-${i}`),
+      );
+      ids15.push(uploaded.attachmentId);
+    }
+
+    const extra = await uploadAndComplete(
+      ws.workspaceId,
+      alice.token,
+      "file-15.txt",
+      "text/plain",
+      Buffer.from("content-15"),
+    );
+
+    const post16 = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "",
+        attachmentIds: [...ids15, extra.attachmentId],
+      },
+    });
+    expect(post16.statusCode).toBe(400);
+
+    const post15 = await app.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${ws.workspaceId}/channels/${ws.generalId}/messages`,
+      headers: authed(alice.token, true),
+      payload: {
+        clientMsgId: crypto.randomUUID(),
+        body: "",
+        attachmentIds: ids15,
+      },
+    });
+    expect(post15.statusCode).toBe(201);
+    const created = post15.json<{ message: { attachments: AttachmentDto[] } }>().message;
+    expect(created.attachments).toHaveLength(15);
   });
 });

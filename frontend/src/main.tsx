@@ -8,6 +8,7 @@ import { ThemePicker } from "./components/newyear/theme-picker";
 import { ErrorBoundary } from "./components/error-boundary";
 import { queryClient } from "./lib/query-client";
 import { useAuthStore } from "./stores/auth";
+import { useGlobalFileDropGuard } from "./lib/file-drop";
 import "./index.css";
 
 // Set document title dynamically from brand constant
@@ -17,6 +18,7 @@ if (typeof document !== "undefined") {
 
 function App() {
   const bootstrap = useAuthStore((s) => s.bootstrap);
+  useGlobalFileDropGuard();
 
   useEffect(() => {
     bootstrap();

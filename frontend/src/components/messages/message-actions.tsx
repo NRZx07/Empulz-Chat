@@ -32,8 +32,6 @@ type OpenMenu = "emoji" | "delete" | "more" | "reminder";
 interface MessageActionsProps {
   isPinned: boolean;
   isSaved: boolean;
-  /** Floats over the top edge, for a message that has no name row of its own */
-  floating: boolean;
   /** Keeps the bar visible without a mouse, after a tap on the message */
   forceVisible: boolean;
   onReact?: (emoji: string) => void;
@@ -321,12 +319,16 @@ export function MessageActions(props: MessageActionsProps) {
   );
 
   return (
+    // Beside the box; in a narrow chat, where that has no room, on its top edge. Without a mouse it
+    // takes no space until the message is tapped, then it wraps below a wide box.
     <div
       role="group"
       aria-label="Message actions"
-      className={`absolute right-2.5 z-10 flex items-center gap-1.5 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 ${
-        props.floating ? "-top-3.5" : "top-2"
-      } ${open || props.forceVisible ? "opacity-100 pointer-events-auto" : "pointer-events-none opacity-0"}`}
+      className={`relative z-10 mt-1 flex shrink-0 items-center gap-1.5 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:hover)]:@max-[640px]:absolute [@media(hover:hover)]:@max-[640px]:-top-6 [@media(hover:hover)]:@max-[640px]:right-2 ${
+        open || props.forceVisible
+          ? "opacity-100 pointer-events-auto"
+          : "pointer-events-none opacity-0 [@media(hover:none)]:hidden"
+      }`}
     >
       {props.onReact && (
         <ActionButton

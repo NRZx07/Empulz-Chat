@@ -358,4 +358,284 @@ describe("Phase 3.1 Message Threads Web UI Tests", () => {
     expect(threadCache?.replies.some((r) => r.id === wsReply.id)).toBe(true);
     expect(await within(drawer).findByText("Live WS reply")).toBeInTheDocument();
   });
+
+  it("renders attachments (photo grid +N, video, audio, file chip, quarantined) and GIFs (alone and with text) in thread parent and replies", async () => {
+    const gifUrl = "https://media.example.com/thread.gif?x=1";
+    const makeImg = (n: number) => ({
+      id: `t-img-${n}`,
+      fileName: `t-photo-${n}.png`,
+      fileSize: 120,
+      mimeType: "image/png",
+      url: `/api/v1/storage/files/ws-1--t-photo-${n}.png`,
+      thumbnailUrl: null,
+      quarantineStatus: "clean" as const,
+      createdAt: "2026-11-28T10:00:00.000Z",
+    });
+
+    const parentWithMedia = {
+      ...INITIAL_MESSAGES[0]!,
+      body: `Parent caption\n${gifUrl}`,
+      attachments: Array.from({ length: 8 }, (_, i) => makeImg(i + 1)),
+      replyCount: 2,
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        const u = String(url);
+        if (u === "/api/v1/workspaces") {
+          return makeJsonResponse({ workspaces: [WORKSPACE_FIXTURE] });
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/channels`) {
+          return makeJsonResponse({ channels: [CHANNEL_FIXTURE] });
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/members`) {
+          return makeJsonResponse({
+            members: [
+              {
+                id: USER_1.id,
+                displayName: USER_1.displayName,
+                role: "member",
+                joinedAt: "2026-11-01",
+              },
+            ],
+          });
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/presence`) {
+          return makeJsonResponse({ online: [USER_1.id] });
+        }
+        if (u.endsWith(`/workspaces/${WS_ID}/channels/${CH_ID}/messages?limit=50`)) {
+          return makeJsonResponse({
+            messages: [parentWithMedia],
+            nextCursor: null,
+            lastSeenSeq: 1,
+          });
+        }
+        if (u.includes(`/messages/${MSG_PARENT_1}/thread`)) {
+          return makeJsonResponse({
+            parentMessage: parentWithMedia,
+            replies: [
+              {
+                ...INITIAL_MESSAGES[0]!,
+                id: "r-media",
+                parentId: MSG_PARENT_1,
+                body: "",
+                attachments: [
+                  {
+                    id: "r-vid",
+                    fileName: "reply.mp4",
+                    fileSize: 2048,
+                    mimeType: "video/mp4",
+                    url: "/api/v1/storage/files/ws-1--reply.mp4",
+                    thumbnailUrl: null,
+                    quarantineStatus: "clean",
+                    createdAt: "2026-11-28T10:01:00.000Z",
+                  },
+                  {
+                    id: "r-aud",
+                    fileName: "reply.mp3",
+                    fileSize: 1024,
+                    mimeType: "audio/mpeg",
+                    url: "/api/v1/storage/files/ws-1--reply.mp3",
+                    thumbnailUrl: null,
+                    quarantineStatus: "clean",
+                    createdAt: "2026-11-28T10:01:00.000Z",
+                  },
+                  {
+                    id: "r-doc",
+                    fileName: "reply.pdf",
+                    fileSize: 512,
+                    mimeType: "application/pdf",
+                    url: "/api/v1/storage/files/ws-1--reply.pdf",
+                    thumbnailUrl: null,
+                    quarantineStatus: "clean",
+                    createdAt: "2026-11-28T10:01:00.000Z",
+                  },
+                  {
+                    id: "r-inf",
+                    fileName: "evil.html",
+                    fileSize: 64,
+                    mimeType: "text/html",
+                    url: "/api/v1/storage/files/ws-1--evil.html",
+                    thumbnailUrl: null,
+                    quarantineStatus: "infected",
+                    createdAt: "2026-11-28T10:01:00.000Z",
+                  },
+                ],
+              },
+              {
+                ...INITIAL_MESSAGES[0]!,
+                id: "r-gif-only",
+                parentId: MSG_PARENT_1,
+                body: gifUrl,
+                attachments: [],
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        return makeJsonResponse({});
+      }),
+    );
+
+    renderShell();
+    fireEvent.click(await screen.findByTestId(`thread-reply-pill-${MSG_PARENT_1}`));
+
+    const drawer = await screen.findByTestId("thread-drawer");
+    const grid = await within(drawer).findByTestId("attachment-image-grid");
+    expect(grid.querySelectorAll('[data-testid="attachment-image"]')).toHaveLength(6);
+
+    const moreBtn = within(drawer).getByTestId("attachment-image-more");
+    expect(moreBtn).toHaveTextContent("+2");
+    fireEvent.click(moreBtn);
+    await waitFor(() => {
+      expect(grid.querySelectorAll('[data-testid="attachment-image"]')).toHaveLength(8);
+    });
+
+    expect(within(drawer).getByTestId("attachment-video")).toBeInTheDocument();
+    expect(within(drawer).getByTestId("attachment-audio")).toBeInTheDocument();
+    expect(within(drawer).getByTestId("attachment-file-card")).toHaveTextContent("reply.pdf");
+    expect(within(drawer).getByTestId("attachment-quarantined")).toHaveTextContent(
+      "Quarantined (blocked)",
+    );
+    expect(within(drawer).getAllByAltText("GIF preview")).toHaveLength(2);
+    expect(within(drawer).getByText("Parent caption")).toBeInTheDocument();
+  });
+
+  it("counts own thread reply once whether live WS event arrives before or after postMessage resolves", async () => {
+    let resolvePost!: (res: Response) => void;
+    let replySeq = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? "GET";
+        if (u === "/api/v1/workspaces") {
+          return Promise.resolve(makeJsonResponse({ workspaces: [WORKSPACE_FIXTURE] }));
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/channels`) {
+          return Promise.resolve(makeJsonResponse({ channels: [CHANNEL_FIXTURE] }));
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/members`) {
+          return Promise.resolve(
+            makeJsonResponse({
+              members: [
+                {
+                  id: USER_1.id,
+                  displayName: USER_1.displayName,
+                  role: "member",
+                  joinedAt: "2026-11-01",
+                },
+              ],
+            }),
+          );
+        }
+        if (u === `/api/v1/workspaces/${WS_ID}/presence`) {
+          return Promise.resolve(makeJsonResponse({ online: [USER_1.id] }));
+        }
+        if (u.includes(`/messages/${MSG_PARENT_2}/thread`)) {
+          return Promise.resolve(
+            makeJsonResponse({
+              parentMessage: { ...INITIAL_MESSAGES[1]!, replyCount: 0 },
+              replies: [],
+              nextCursor: null,
+            }),
+          );
+        }
+        if (u.includes(`/channels/${CH_ID}/messages`) && method === "GET") {
+          return Promise.resolve(
+            makeJsonResponse({
+              messages: [{ ...INITIAL_MESSAGES[1]!, replyCount: 0 }],
+              hasMore: false,
+            }),
+          );
+        }
+        if (u.endsWith(`/workspaces/${WS_ID}/channels/${CH_ID}/messages`) && method === "POST") {
+          replySeq += 1;
+          return new Promise<Response>((resolve) => {
+            resolvePost = resolve;
+          });
+        }
+        return Promise.resolve(makeJsonResponse({}));
+      }),
+    );
+
+    renderShell();
+    await screen.findByText("Message without replies yet");
+    fireEvent.click(screen.getByRole("button", { name: "Reply in thread" }));
+    const drawer = await screen.findByTestId("thread-drawer");
+    await within(drawer).findByText("No replies yet. Start the thread below.");
+    const replyBox = within(drawer).getByLabelText("Reply in thread");
+
+    // Case A: live WS event arrives BEFORE postMessage resolves
+    fireEvent.change(replyBox, { target: { value: "First reply" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Send message" }));
+
+    const reply1 = {
+      ...INITIAL_MESSAGES[1]!,
+      id: "reply-ws-first",
+      parentId: MSG_PARENT_2,
+      body: "First reply",
+      replyCount: 0,
+      createdAt: "2026-11-29T07:01:00.000Z",
+    };
+
+    handleRealtimeFrame({
+      v: 1,
+      type: "message.thread_reply",
+      workspaceId: WS_ID,
+      channelId: CH_ID,
+      ts: reply1.createdAt,
+      data: {
+        parentId: MSG_PARENT_2,
+        replyCount: 1,
+        lastReplyAt: reply1.createdAt,
+        reply: reply1,
+      },
+    });
+
+    resolvePost(makeJsonResponse({ message: reply1 }, 201));
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`thread-reply-pill-${MSG_PARENT_2}`)).toHaveTextContent("1 reply");
+    });
+    expect(within(drawer).getByText("1 reply")).toBeInTheDocument();
+
+    // Case B: postMessage resolves BEFORE live WS event arrives (even without replyCount in WS)
+    fireEvent.change(replyBox, { target: { value: "Second reply" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Send message" }));
+
+    const reply2 = {
+      ...INITIAL_MESSAGES[1]!,
+      id: `reply-http-first-${replySeq}`,
+      parentId: MSG_PARENT_2,
+      body: "Second reply",
+      replyCount: 0,
+      createdAt: "2026-11-29T07:02:00.000Z",
+    };
+    resolvePost(makeJsonResponse({ message: reply2 }, 201));
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`thread-reply-pill-${MSG_PARENT_2}`)).toHaveTextContent(
+        "2 replies",
+      );
+    });
+
+    handleRealtimeFrame({
+      v: 1,
+      type: "message.thread_reply",
+      workspaceId: WS_ID,
+      channelId: CH_ID,
+      ts: reply2.createdAt,
+      data: {
+        parentId: MSG_PARENT_2,
+        lastReplyAt: reply2.createdAt,
+        reply: reply2,
+      },
+    });
+
+    expect(screen.getByTestId(`thread-reply-pill-${MSG_PARENT_2}`)).toHaveTextContent("2 replies");
+    expect(within(drawer).getByText("2 replies")).toBeInTheDocument();
+  });
 });

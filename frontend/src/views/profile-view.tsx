@@ -1,5 +1,5 @@
-import React, { useState, useRef } from "react";
-import { Link } from "react-router";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -54,6 +54,13 @@ export function ProfileView() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const displayNameRef = useRef<HTMLInputElement>(null);
+  const preferencesRef = useRef<HTMLElement>(null);
+  const showPreferences = useLocation().hash === "#preferences";
+
+  // "Preferences" in the account menu leads here; the router does not scroll to a hash by itself
+  useEffect(() => {
+    if (showPreferences) preferencesRef.current?.scrollIntoView?.({ block: "center" });
+  }, [showPreferences]);
 
   const isUnchanged = displayName.trim() === (user?.displayName || "").trim();
   const initialsSource = displayName.trim() || user?.displayName || "";
@@ -240,7 +247,10 @@ export function ProfileView() {
             <div className="contents lg:grid lg:grid-cols-1 lg:gap-5">
               {/* 1b. Appearance */}
               <section
-                className={`${SETTINGS_CARD_CLASS} flex flex-col gap-4 -order-1 lg:order-none`}
+                ref={preferencesRef}
+                className={`${SETTINGS_CARD_CLASS} flex flex-col gap-4 -order-1 lg:order-none ${
+                  showPreferences ? "flash-jump-highlight" : ""
+                }`}
               >
                 <div>
                   <h2 className="font-display text-[17px] font-semibold text-[var(--text-primary)]">

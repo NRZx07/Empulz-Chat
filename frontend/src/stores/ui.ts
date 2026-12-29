@@ -32,7 +32,6 @@ export interface UiState {
   activeThreadParentId: string | null;
   searchOpen: boolean;
   quickSwitcherOpen: boolean;
-  statusModalOpen: boolean;
   mainNavFilter: MainNavFilter;
   mutedChannelIds: Record<string, boolean>;
   highlightedMessageId: string | null;
@@ -46,7 +45,6 @@ export interface UiState {
    */
   pendingInviteToken: string | null;
   setSidebarOpen: (open: boolean) => void;
-  toggleSidebar: () => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawer: () => void;
   setPinsOpen: (open: boolean) => void;
@@ -61,7 +59,6 @@ export interface UiState {
   toggleSearch: () => void;
   setQuickSwitcherOpen: (open: boolean) => void;
   toggleQuickSwitcher: () => void;
-  setStatusModalOpen: (open: boolean) => void;
   setMainNavFilter: (filter: MainNavFilter) => void;
   setChannelMuted: (channelId: string, muted: boolean) => void;
   triggerJumpHighlight: (messageId: string | null) => void;
@@ -90,7 +87,6 @@ export const useUiStore = create<UiState>((set) => ({
   activeThreadParentId: null,
   searchOpen: false,
   quickSwitcherOpen: false,
-  statusModalOpen: false,
   mainNavFilter: "channel",
   mutedChannelIds: {},
   highlightedMessageId: null,
@@ -99,7 +95,6 @@ export const useUiStore = create<UiState>((set) => ({
   pendingInviteToken: null,
 
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
-  toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   setDrawerOpen: (open) =>
     set((s) => ({
       drawerOpen: open,
@@ -141,6 +136,7 @@ export const useUiStore = create<UiState>((set) => ({
   setSavedItemsOpen: (open) =>
     set((s) => ({
       savedItemsOpen: open,
+      mainNavFilter: open ? "channel" : s.mainNavFilter,
       drawerOpen: open ? false : s.drawerOpen,
       pinsOpen: open ? false : s.pinsOpen,
       canvasOpen: open ? false : s.canvasOpen,
@@ -151,6 +147,7 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.savedItemsOpen;
       return {
         savedItemsOpen: next,
+        mainNavFilter: next ? "channel" : s.mainNavFilter,
         drawerOpen: next ? false : s.drawerOpen,
         pinsOpen: next ? false : s.pinsOpen,
         canvasOpen: next ? false : s.canvasOpen,
@@ -189,8 +186,12 @@ export const useUiStore = create<UiState>((set) => ({
   toggleSearch: () => set((s) => ({ searchOpen: !s.searchOpen })),
   setQuickSwitcherOpen: (open) => set({ quickSwitcherOpen: open }),
   toggleQuickSwitcher: () => set((s) => ({ quickSwitcherOpen: !s.quickSwitcherOpen })),
-  setStatusModalOpen: (open) => set({ statusModalOpen: open }),
-  setMainNavFilter: (filter) => set({ mainNavFilter: filter }),
+  // One sidebar tile at a time: a view closes the saved items, and the saved items close a view
+  setMainNavFilter: (filter) =>
+    set((s) => ({
+      mainNavFilter: filter,
+      savedItemsOpen: filter === "channel" ? s.savedItemsOpen : false,
+    })),
   setChannelMuted: (channelId, muted) =>
     set((s) => ({
       mutedChannelIds: { ...s.mutedChannelIds, [channelId]: muted },

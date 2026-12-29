@@ -45,6 +45,14 @@ describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () 
                 isCollapsedDefault: false,
                 createdAt: new Date().toISOString(),
               },
+              {
+                id: "cat-2",
+                workspaceId: "ws-1",
+                name: "Tech",
+                position: 1,
+                isCollapsedDefault: false,
+                createdAt: new Date().toISOString(),
+              },
             ]}
             channels={[
               {
@@ -72,9 +80,26 @@ describe("Phase 10.3 Channel Categories, Announcement & Slow Mode UI Tests", () 
     );
 
     expect(screen.getByText("Projects")).toBeInTheDocument();
+    // Direct messages: below the groups with default channels, above the team groups
+    const directMessages = screen.getByRole("button", { name: /^direct message/i });
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(screen.getByText("Projects").compareDocumentPosition(directMessages)).toBe(follows);
+    expect(directMessages.compareDocumentPosition(screen.getByText("Tech"))).toBe(follows);
+    expect(screen.getByRole("button", { name: "Unreads, 1 new" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mentions & reactions, 4 new" })).toBeInTheDocument();
     expect(screen.getByText("announcements")).toBeInTheDocument();
     expect(screen.getByLabelText("Announcement channel")).toBeInTheDocument();
     expect(screen.getByText("DEF")).toBeInTheDocument();
+
+    // One tile at a time
+    const tile = (name: string) => screen.getByRole("button", { name });
+    fireEvent.click(tile("Mentions & reactions, 4 new"));
+    fireEvent.click(tile("Saved items"));
+    expect(tile("Saved items")).toHaveAttribute("aria-pressed", "true");
+    expect(tile("Mentions & reactions, 4 new")).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(tile("Meetings"));
+    expect(tile("Meetings")).toHaveAttribute("aria-pressed", "true");
+    expect(tile("Saved items")).toHaveAttribute("aria-pressed", "false");
 
     // Collapse category -> channel hides & aggregated badge shows on header
     fireEvent.click(screen.getByRole("button", { name: /^projects$/i }));

@@ -139,12 +139,29 @@ describe("ProfileView Component", () => {
     renderProfile();
     expect(screen.getByText("ON")).toBeInTheDocument();
 
+    const cropped = new Blob(["y"], { type: "image/webp" });
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(cropped));
+    URL.createObjectURL = () => "blob:me";
+    URL.revokeObjectURL = vi.fn();
     const file = new File(["x"], "me.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Profile picture file"), { target: { files: [file] } });
 
+    // Crop a 400x200 picture: twice the zoom, moved to its left edge
+    const photo = screen.getByRole("dialog").querySelector("img")!;
+    Object.defineProperties(photo, { naturalWidth: { value: 400 }, naturalHeight: { value: 200 } });
+    fireEvent.load(photo);
+    fireEvent.change(screen.getByLabelText("Zoom"), { target: { value: "2" } });
+    for (let i = 0; i < 60; i += 1) {
+      fireEvent.keyDown(screen.getByLabelText(/photo position/i), { key: "ArrowRight" });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save photo" }));
+    expect(drawImage).toHaveBeenCalledWith(photo, 0, 50, 100, 100, 0, 0, 100, 100);
+
     await waitFor(() => expect(useAuthStore.getState().user?.avatarUrl).toBe(avatarUrl));
     const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/me/avatar"));
-    expect(call?.[1]?.body).toBe(file);
+    expect(call?.[1]?.body).toBe(cropped);
     expect(screen.queryByText("ON")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
   });

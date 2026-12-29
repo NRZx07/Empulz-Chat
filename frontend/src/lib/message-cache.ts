@@ -422,6 +422,45 @@ export function toggleOptimisticReaction(
   };
 }
 
+const countedThreadReplyKeys = new Set<string>();
+
+export function recordThreadReplyCounted(parentId: string, replyId?: string | null): boolean {
+  if (!replyId) return true;
+  const key = `${parentId}:${replyId}`;
+  if (countedThreadReplyKeys.has(key)) {
+    return false;
+  }
+  if (countedThreadReplyKeys.size > 2000) {
+    countedThreadReplyKeys.clear();
+  }
+  countedThreadReplyKeys.add(key);
+  return true;
+}
+
+export function applyOwnThreadReplyToChannelCache(
+  cache: ChannelMessageCache,
+  parentId: string,
+  reply: { id: string; createdAt: string },
+  confirmedThreadCount: number,
+  alreadyConfirmedInThread = false,
+): ChannelMessageCache {
+  const isNew = !alreadyConfirmedInThread && recordThreadReplyCounted(parentId, reply.id);
+  return {
+    ...cache,
+    messages: cache.messages.map((m) =>
+      m.id === parentId
+        ? {
+            ...m,
+            replyCount: isNew
+              ? Math.max((m.replyCount ?? 0) + 1, confirmedThreadCount, 1)
+              : Math.max(m.replyCount ?? 0, confirmedThreadCount, 1),
+            lastReplyAt: reply.createdAt,
+          }
+        : m,
+    ),
+  };
+}
+
 export function applyServerEvent(
   existing: ChannelMessageCache | undefined,
   frame: RealtimeIncomingFrame,
@@ -466,8 +505,18 @@ function applyServerEventCore(
 
   if (frame.type === "message.thread_reply") {
     const payload = frame.data as
-      { parentId?: string; replyCount?: number; lastReplyAt?: string | null } | undefined;
+      | {
+          parentId?: string;
+          replyCount?: number;
+          lastReplyAt?: string | null;
+          replyId?: string;
+          reply?: { id?: string };
+        }
+      | undefined;
     if (!payload?.parentId) return base;
+
+    const replyId = payload.replyId ?? payload.reply?.id;
+    const isNew = recordThreadReplyCounted(payload.parentId, replyId);
 
     return {
       ...base,
@@ -478,7 +527,9 @@ function applyServerEventCore(
               replyCount:
                 typeof payload.replyCount === "number"
                   ? payload.replyCount
-                  : (m.replyCount ?? 0) + 1,
+                  : isNew
+                    ? (m.replyCount ?? 0) + 1
+                    : (m.replyCount ?? 0),
               lastReplyAt: payload.lastReplyAt ?? frame.ts ?? m.lastReplyAt ?? null,
             }
           : m,
@@ -825,12 +876,19 @@ export function applyThreadServerEvent(
     if (!payload?.parentId || payload.parentId !== existing.parentMessage.id) {
       return existing;
     }
+    const replyAlreadyConfirmed = Boolean(
+      payload.reply?.id &&
+      existing.replies.some((r) => !r.optimisticStatus && r.id === payload.reply!.id),
+    );
     const nextParent: CachedMessage = {
       ...existing.parentMessage,
       replyCount:
         typeof payload.replyCount === "number"
           ? payload.replyCount
-          : (existing.parentMessage.replyCount ?? 0) + 1,
+          : replyAlreadyConfirmed
+            ? (existing.parentMessage.replyCount ??
+              existing.replies.filter((r) => !r.optimisticStatus).length)
+            : (existing.parentMessage.replyCount ?? 0) + 1,
       lastReplyAt: payload.lastReplyAt ?? frame.ts ?? existing.parentMessage.lastReplyAt ?? null,
     };
 

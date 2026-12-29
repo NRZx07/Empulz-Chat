@@ -311,6 +311,62 @@ option {
   border: 1px solid var(--glass-edge);
 }
 
+/* Frosted glass box that floats over the messages */
+.glass-popover {
+  background: color-mix(in srgb, var(--bg-elevated) 45%, transparent);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    var(--shadow-lg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+
+/* The message under the pointer, with an open menu, or tapped on a phone */
+.message-row {
+  --message-card: var(--glass-card);
+}
+
+.message-row:is([data-selected], :has([aria-expanded="true"])) .message-box {
+  --glass-card: color-mix(in srgb, var(--accent-primary) 14%, var(--message-card));
+  --glass-edge: color-mix(in srgb, var(--accent-primary) 75%, transparent);
+}
+
+@media (hover: hover) {
+  .message-row:hover .message-box {
+    --glass-card: color-mix(in srgb, var(--accent-primary) 14%, var(--message-card));
+    --glass-edge: color-mix(in srgb, var(--accent-primary) 75%, transparent);
+  }
+}
+
+/* Frosted glass tile at the top of the sidebar */
+.glass-tile {
+  color: var(--text-secondary);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.35));
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    var(--shadow-sm);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
+}
+
+.dark .glass-tile {
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    var(--shadow-sm);
+}
+
+.glass-tile:hover,
+.glass-tile[aria-pressed="true"] {
+  color: var(--text-primary);
+}
+
+.glass-tile[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+}
+
 /* Frosted glass boxes of the settings page */
 .settings-cards section {
   background: var(--glass-panel);
@@ -497,8 +553,6 @@ option {
 
 .meeting-region-inner {
   width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
   min-width: 0;
   min-height: 0;
   overflow: visible;

@@ -12,7 +12,13 @@ import {
   pinnedMessagesResponseSchema,
   searchMessagesQuerySchema,
   MAX_ATTACHMENT_SIZE_BYTES,
+  MAX_ATTACHMENT_MIME_LENGTH,
   ALLOWED_ATTACHMENT_MIME_TYPES,
+  normalizeAttachmentMimeType,
+  isInlineSafeMimeType,
+  isPreviewImageMimeType,
+  isPlayableVideoMimeType,
+  isPlayableAudioMimeType,
 } from "./schemas.js";
 
 describe("Message & Emoji Schemas", () => {
@@ -136,7 +142,8 @@ describe("Message & Emoji Schemas", () => {
   describe("editMessageSchema and listMessagesQuerySchema", () => {
     it("enforces message body rules on edit", () => {
       expect(editMessageSchema.parse({ body: " updated " }).body).toBe("updated");
-      expect(editMessageSchema.safeParse({ body: "   " }).success).toBe(false);
+      expect(editMessageSchema.parse({ body: "   " }).body).toBe("");
+      expect(editMessageSchema.safeParse({ body: "a".repeat(4001) }).success).toBe(false);
     });
 
     it("rejects before and after cursors specified together", () => {
@@ -193,15 +200,31 @@ describe("Message & Emoji Schemas", () => {
   });
 
   describe("presignAttachmentSchema and attachmentIds", () => {
-    it("accepts all allowlisted MIME types and valid size up to 10MB", () => {
-      for (const mimeType of ALLOWED_ATTACHMENT_MIME_TYPES) {
+    it("accepts any valid MIME type, normalizes empty to octet-stream, and allows empty body with attachmentIds", () => {
+      for (const mimeType of [
+        ...ALLOWED_ATTACHMENT_MIME_TYPES,
+        "text/html",
+        "image/svg+xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "video/mp4",
+        "audio/mpeg",
+      ]) {
         const res = presignAttachmentSchema.parse({
-          fileName: "report.png",
+          fileName: "report.bin",
           fileSize: 1024,
           mimeType,
         });
         expect(res.mimeType).toBe(mimeType);
       }
+
+      expect(
+        presignAttachmentSchema.parse({
+          fileName: "noext",
+          fileSize: 128,
+          mimeType: "",
+        }).mimeType,
+      ).toBe("application/octet-stream");
 
       const maxRes = presignAttachmentSchema.parse({
         fileName: "archive.zip",
@@ -210,20 +233,43 @@ describe("Message & Emoji Schemas", () => {
       });
       expect(maxRes.fileSize).toBe(MAX_ATTACHMENT_SIZE_BYTES);
 
-      const withAttachments = createMessageSchema.parse({
+      const withAttachmentsOnly = createMessageSchema.parse({
         clientMsgId: "550e8400-e29b-41d4-a716-446655440000",
-        body: "See attached",
+        body: "   ",
         attachmentIds: ["01936b8e-7c00-7000-8000-000000000001"],
       });
-      expect(withAttachments.attachmentIds).toHaveLength(1);
+      expect(withAttachmentsOnly.body).toBe("");
+      expect(withAttachmentsOnly.attachmentIds).toHaveLength(1);
+
+      expect(editMessageSchema.parse({ body: "" }).body).toBe("");
     });
 
-    it("rejects disallowed MIME types, empty/oversized files, bad filenames, and >5 attachmentIds", () => {
+    it("rejects invalid MIME formats, >100 char MIME, empty/oversized files, bad filenames, empty body without attachments, and >15 attachmentIds", () => {
       expect(
         presignAttachmentSchema.safeParse({
-          fileName: "malware.exe",
+          fileName: "bad.bin",
           fileSize: 100,
-          mimeType: "application/x-msdownload",
+          mimeType: "not-a-mime",
+        }).success,
+      ).toBe(false);
+      expect(
+        presignAttachmentSchema.safeParse({
+          fileName: "long.bin",
+          fileSize: 100,
+          mimeType: `application/${"a".repeat(MAX_ATTACHMENT_MIME_LENGTH)}`,
+        }).success,
+      ).toBe(false);
+      expect(
+        sendMessageSchema.safeParse({
+          clientMsgId: "550e8400-e29b-41d4-a716-446655440000",
+          body: "   ",
+        }).success,
+      ).toBe(false);
+      expect(
+        sendMessageSchema.safeParse({
+          clientMsgId: "550e8400-e29b-41d4-a716-446655440000",
+          body: "",
+          attachmentIds: [],
         }).success,
       ).toBe(false);
       expect(
@@ -251,13 +297,48 @@ describe("Message & Emoji Schemas", () => {
       expect(
         sendMessageSchema.safeParse({
           clientMsgId: "550e8400-e29b-41d4-a716-446655440000",
+          body: "Fifteen",
+          attachmentIds: Array.from(
+            { length: 15 },
+            (_, i) => `01936b8e-7c00-7000-8000-${String(i).padStart(12, "0")}`,
+          ),
+        }).success,
+      ).toBe(true);
+
+      expect(
+        sendMessageSchema.safeParse({
+          clientMsgId: "550e8400-e29b-41d4-a716-446655440000",
           body: "Too many",
           attachmentIds: Array.from(
-            { length: 6 },
+            { length: 16 },
             (_, i) => `01936b8e-7c00-7000-8000-${String(i).padStart(12, "0")}`,
           ),
         }).success,
       ).toBe(false);
+    });
+  });
+
+  describe("MIME classification helpers", () => {
+    it("normalizes unknown/empty MIME types to application/octet-stream and classifies safe inline vs download types", () => {
+      expect(normalizeAttachmentMimeType("")).toBe("application/octet-stream");
+      expect(normalizeAttachmentMimeType("not-valid")).toBe("application/octet-stream");
+      expect(normalizeAttachmentMimeType("TEXT/PLAIN; charset=utf-8")).toBe("text/plain");
+
+      expect(isPreviewImageMimeType("image/png")).toBe(true);
+      expect(isPreviewImageMimeType("image/svg+xml")).toBe(false);
+      expect(isPreviewImageMimeType("image/heic")).toBe(false);
+
+      expect(isInlineSafeMimeType("application/pdf")).toBe(true);
+      expect(isInlineSafeMimeType("video/mp4")).toBe(true);
+      expect(isInlineSafeMimeType("audio/mpeg")).toBe(true);
+      expect(isInlineSafeMimeType("text/html")).toBe(false);
+      expect(isInlineSafeMimeType("image/svg+xml")).toBe(false);
+      expect(isInlineSafeMimeType("application/javascript")).toBe(false);
+      expect(isInlineSafeMimeType("application/octet-stream")).toBe(false);
+
+      expect(isPlayableVideoMimeType("video/mp4")).toBe(true);
+      expect(isPlayableVideoMimeType("video/webm")).toBe(true);
+      expect(isPlayableAudioMimeType("audio/mpeg")).toBe(true);
     });
   });
 

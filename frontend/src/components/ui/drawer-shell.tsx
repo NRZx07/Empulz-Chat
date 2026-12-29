@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { DragEventHandler, ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "./button";
 
@@ -14,6 +14,10 @@ export interface DrawerShellProps {
   onClose: () => void;
   scrollable?: boolean;
   bodyClassName?: string;
+  onDragEnter?: DragEventHandler<HTMLElement>;
+  onDragOver?: DragEventHandler<HTMLElement>;
+  onDragLeave?: DragEventHandler<HTMLElement>;
+  onDrop?: DragEventHandler<HTMLElement>;
   children: ReactNode;
 }
 
@@ -29,13 +33,21 @@ export function DrawerShell({
   onClose,
   scrollable = true,
   bodyClassName = "flex-1 overflow-y-auto p-4 space-y-3",
+  onDragEnter,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   children,
 }: DrawerShellProps) {
   return (
     <aside
       aria-label={ariaLabel}
       data-testid={testId}
-      className="w-full sm:w-[396px] shrink-0 h-full border-l border-[var(--border-hairline)] bg-surface flex flex-col min-h-0 overflow-hidden"
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      className="relative w-full sm:w-[396px] shrink-0 h-full border-l border-[var(--border-hairline)] bg-surface flex flex-col min-h-0 overflow-hidden"
     >
       <div className="h-[52px] border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 px-4 shrink-0 sticky top-0 z-10 bg-surface">
         <div className="flex items-center gap-2 min-w-0">

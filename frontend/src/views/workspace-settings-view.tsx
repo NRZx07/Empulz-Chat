@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import {
   ASSIGNABLE_WORKSPACE_ROLES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
   WORKSPACE_TEAMS,
   hasRole,
   type WorkspaceRole,
@@ -801,7 +802,9 @@ export function WorkspaceSettingsView() {
                       {new Date(activeWorkspace.createdAt).toLocaleDateString()}
                     </span>
                   </div>
-                  <p>• Max upload per file: 10 MB (up to 5 files/message)</p>
+                  <p>
+                    • Max upload per file: 10 MB (up to {MAX_ATTACHMENTS_PER_MESSAGE} files/message)
+                  </p>
                   <p>• Row-Level Security (RLS) tenant isolation active</p>
                   <p>• Signed S3/R2 &amp; local attachment streaming supported</p>
                 </div>

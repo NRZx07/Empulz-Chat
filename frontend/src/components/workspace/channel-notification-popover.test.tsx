@@ -31,6 +31,22 @@ describe("ChannelNotificationPopover", () => {
     vi.clearAllMocks();
   });
 
+  it("closes on a click anywhere else and on Escape", async () => {
+    mockGetPref.mockResolvedValue({ level: "all", mutedUntil: null });
+    renderWithQuery(<ChannelNotificationPopover workspaceId="ws-1" channelId="ch-1" />);
+    const bell = await screen.findByTestId("channel-notification-bell");
+
+    fireEvent.click(bell);
+    fireEvent.pointerDown(screen.getByRole("menu"));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    fireEvent.click(bell);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("opens menu and updates preference to mentions_only and muted", async () => {
     mockGetPref.mockResolvedValue({ level: "all", mutedUntil: null });
     mockUpdatePref.mockResolvedValueOnce({ level: "mentions_only", mutedUntil: null });

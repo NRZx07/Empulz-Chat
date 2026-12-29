@@ -12,31 +12,26 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
-  Download,
-  FileArchive,
-  FileText,
   Loader2,
   Lock,
   MessageSquare,
   Pin,
   RefreshCw,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import { Button } from "../ui/button";
-import { HEALTH_BASE_URL } from "../../lib/env";
+import {
+  ImageLightbox,
+  MessageAttachments,
+  sanitizeAttachmentUrl,
+  type ImagePreview,
+} from "./message-attachments";
+export { formatAttachmentSize, sanitizeAttachmentUrl } from "./message-attachments";
 import { PollCard } from "./poll-card";
 import { BlockKitRenderer } from "./blocks/block-kit-renderer";
 import { ForwardMessageModal } from "./forward-message-modal";
 import { MessageReceiptsModal } from "./message-receipts-modal";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
-import {
-  messageKeys,
-  type AttachmentDto,
-  type CachedMessage,
-  type ChannelMessageCache,
-} from "../../lib/message-cache";
+import { messageKeys, type CachedMessage, type ChannelMessageCache } from "../../lib/message-cache";
 import { listMessageEdits, type MessageEditDto } from "../../lib/messages-api";
 import { queryClient } from "../../lib/query-client";
 import {
@@ -58,7 +53,6 @@ import { ReactorsPanel } from "./reactors-panel";
 import { AddReactionButton, MessageActions } from "./message-actions";
 import { splitTextAndGif } from "../../lib/gif-message";
 import { AvatarContent } from "../ui/avatar-content";
-import { rememberDownload } from "../../lib/downloads";
 import { MessageComposer } from "./message-composer";
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -138,32 +132,6 @@ function toCalendarDayKey(date: Date): string {
   ).padStart(2, "0")}`;
 }
 
-export function sanitizeAttachmentUrl(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    if (trimmed.startsWith("/api/v1/") && HEALTH_BASE_URL !== "/api") {
-      return `${HEALTH_BASE_URL}${trimmed}`;
-    }
-    return trimmed;
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-export function formatAttachmentSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function formatDateDivider(iso: string, nowDate = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -203,6 +171,45 @@ function isGroupedWithPrevious(
   const currMs = new Date(curr.createdAt).getTime();
   if (Number.isNaN(prevMs) || Number.isNaN(currMs)) return false;
   return currMs - prevMs <= GROUP_WINDOW_MS;
+}
+
+/**
+ * Background of a message box with a tail towards the avatar. Drawn as one outline to the measured
+ * size: a tail joined to a CSS border shows a seam at screen scalings such as 125%.
+ */
+function BubbleWithTail() {
+  const ref = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!box) return;
+    const measure = () => setSize({ width: box.offsetWidth, height: box.offsetHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  const { width, height } = size;
+  const corner = "a15.5 15.5 0 0 1";
+  return (
+    <svg
+      ref={ref}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 -z-10 h-full w-full overflow-visible"
+    >
+      {height > 0 && (
+        <path
+          d={`M-12 .5H${width - 16}${corner} 15.5 15.5V${height - 16}${corner}-15.5 15.5H16${corner}-15.5-15.5V${Math.min(28, height - 16)}C.5 13-4.5 4.5-12 .5Z`}
+          fill="var(--glass-card)"
+          stroke="var(--glass-edge)"
+          strokeLinejoin="round"
+          className="transition-colors"
+        />
+      )}
+    </svg>
+  );
 }
 
 export function MessageList({
@@ -274,8 +281,7 @@ export function MessageList({
 
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [lightboxAttachment, setLightboxAttachment] = useState<AttachmentDto | null>(null);
-  const [lightboxZoom, setLightboxZoom] = useState(100);
+  const [imagePreview, setImagePreview] = useState<ImagePreview | null>(null);
   const [mentionProfileUserId, setMentionProfileUserId] = useState<string | null>(null);
   const [editHistoryMsg, setEditHistoryMsg] = useState<CachedMessage | null>(null);
   const [editHistoryItems, setEditHistoryItems] = useState<MessageEditDto[]>([]);
@@ -428,7 +434,7 @@ export function MessageList({
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 88,
     overscan: 8,
-    // Exact height: rounding it leaves hairlines between the parts of one box
+    // Exact height: rounding it makes the small gaps between boxes uneven
     measureElement: (el) => el.getBoundingClientRect().height || (el as HTMLElement).offsetHeight,
     paddingEnd: footer ? FOOTER_HEIGHT : 0,
     initialRect: { width: 800, height: 600 },
@@ -453,12 +459,18 @@ export function MessageList({
     const container = scrollRef.current;
     if (!container) return;
     const targetIdx = messages.findIndex((m) => m.id === highlightedMessageId);
-    if (targetIdx >= 0) {
-      lastScrolledJumpIdRef.current = highlightedMessageId;
-      rowVirtualizer.scrollToIndex(targetIdx, { align: "center", behavior: "smooth" });
-    }
     const safeId = highlightedMessageId.replace(/[^a-zA-Z0-9_-]/g, "");
     const target = container.querySelector(`[data-message-id="${safeId}"]`);
+    if (targetIdx >= 0) {
+      lastScrolledJumpIdRef.current = highlightedMessageId;
+      // Otherwise rows that get measured on the way pull the list back to the newest message
+      nearBottomRef.current = false;
+      // Far away there is nothing drawn to glide over, and rows of unknown height would miss it
+      rowVirtualizer.scrollToIndex(targetIdx, {
+        align: "center",
+        behavior: target ? "smooth" : "auto",
+      });
+    }
     if (target && typeof target.scrollIntoView === "function") {
       lastScrolledJumpIdRef.current = highlightedMessageId;
       target.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -650,7 +662,11 @@ export function MessageList({
 
   const submitEdit = async (messageId: string, bodyOverride?: string) => {
     const trimmed = (bodyOverride ?? editDraft).trim();
-    if (!trimmed || trimmed.length > MAX_MESSAGE_BODY_LENGTH || isSavingEdit) return;
+    const targetMsg = messages.find((m) => m.id === messageId);
+    const hasAttachments = (targetMsg?.attachments?.length ?? 0) > 0;
+    if ((!trimmed && !hasAttachments) || trimmed.length > MAX_MESSAGE_BODY_LENGTH || isSavingEdit) {
+      return;
+    }
     setIsSavingEdit(true);
     try {
       await onSaveEdit(messageId, trimmed);
@@ -728,7 +744,7 @@ export function MessageList({
           <div
             ref={contentRef}
             data-testid="virtualized-message-container"
-            className="max-w-[760px] mx-auto"
+            className="@container"
             style={{
               height: `${rowVirtualizer.getTotalSize()}px`,
               width: "100%",
@@ -746,7 +762,7 @@ export function MessageList({
               const showUnreadDivider = firstUnreadMessageId === msg.id;
 
               const grouped = isGroupedWithPrevious(prev, msg, showDateDivider, showUnreadDivider);
-              // Messages sent one after another by the same person are drawn as one box
+              // Messages sent one after another by the same person sit close together
               const next = messages[idx + 1];
               const continues =
                 next !== undefined &&
@@ -785,10 +801,9 @@ export function MessageList({
                   key={virtualItem.key}
                   data-index={virtualItem.index}
                   ref={rowVirtualizer.measureElement}
-                  className={continues ? "" : "pb-1"}
+                  className={continues ? "pb-[3px]" : "pb-1.5"}
                   style={{
                     position: "absolute",
-                    // Not a transform: that can leave hairlines between the parts of one box
                     top: virtualItem.start,
                     left: 0,
                     width: "100%",
@@ -824,11 +839,11 @@ export function MessageList({
                   )}
 
                   {msg.kind === "system" ? (
-                    <div className="glass-card py-1.5 px-3 my-1 rounded-[10px] flex items-center justify-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
+                    <div className="mx-auto w-fit max-w-full px-2.5 py-0.5 rounded-full bg-[var(--bg-hover)] flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                       <span>
                         {msg.author.displayName} {msg.body ?? "updated the channel"}
                       </span>
-                      <span className="text-[12px] tabular-nums">
+                      <span className="text-[10.5px] tabular-nums">
                         {formatMessageTime(msg.createdAt)}
                       </span>
                     </div>
@@ -853,604 +868,520 @@ export function MessageList({
                       }}
                       data-grouped={grouped || undefined}
                       data-continues={continues || undefined}
-                      className={`glass-card group relative max-w-[560px] px-3 transition-colors ${
-                        grouped ? "border-t-0! pt-1" : "mt-1.5 rounded-t-2xl pt-2"
-                      } ${continues ? "border-b-0! pb-1" : "rounded-b-2xl pb-2"} ${
-                        isHighlighted ? "flash-jump-highlight ring-1 ring-primary/50" : ""
-                      } ${isPending ? "opacity-60" : ""}`}
+                      data-selected={touchToolbarMsgId === msg.id || undefined}
+                      className={`message-row group flex items-start gap-3.5 ${grouped ? "" : "mt-1.5"} ${
+                        isPending ? "opacity-60" : ""
+                      }`}
                     >
-                      {showActions && (
-                        <MessageActions
-                          isPinned={isPinned}
-                          isSaved={isSaved}
-                          isOwn={isOwn}
-                          floating={grouped}
-                          forceVisible={touchToolbarMsgId === msg.id}
-                          onReact={canReact ? (emoji) => toggleReaction(msg, emoji) : undefined}
-                          onReply={canReplyInThread ? () => onOpenThread!(msg.id) : undefined}
-                          onEdit={canEdit ? () => startEdit(msg) : undefined}
-                          onDeleteForMe={onHideMessage ? () => onHideMessage(msg) : undefined}
-                          onDeleteForEveryone={
-                            canDelete ? () => setDeleteTargetId(msg.id) : undefined
-                          }
-                          onTogglePin={canPinOrUnpin ? () => onTogglePin!(msg) : undefined}
-                          onMarkUnread={canMarkUnread ? () => onMarkUnread!(msg) : undefined}
-                          onToggleSave={onToggleSave ? () => onToggleSave(msg, isSaved) : undefined}
-                          onForward={
-                            workspaceId && !msg.isOneTimeView && !msg.ephemeralExpiresAt
-                              ? () => setForwardTargetMsg(msg)
-                              : undefined
-                          }
-                          onRemind={
-                            onScheduleReminder
-                              ? (input, label) => onScheduleReminder(msg, input, label)
-                              : undefined
-                          }
-                          onCopy={
-                            msg.body && !msg.isOneTimeView ? () => void copyMessage(msg) : undefined
-                          }
-                          onInfo={
-                            workspaceId &&
-                            !msg.parentId &&
-                            !msg.isOneTimeView &&
-                            !msg.ephemeralExpiresAt
-                              ? () => setReceiptTargetMsg(msg)
-                              : undefined
-                          }
-                          onReplyPrivately={
-                            onReplyPrivately ? () => void onReplyPrivately(msg) : undefined
-                          }
-                        />
+                      {grouped ? (
+                        <div className="w-9 shrink-0 pt-3 leading-none select-none text-center transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100">
+                          <span
+                            title={formatMessageTime(msg.createdAt)}
+                            className="text-[10.5px] text-[var(--text-muted)] tabular-nums whitespace-nowrap"
+                          >
+                            {formatShortTime(msg.createdAt)}
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setMentionProfileUserId(msg.authorId)}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mt-1 cursor-pointer shadow-sm transition-opacity hover:opacity-90 ${getAvatarTone(msg.authorId)}`}
+                          title={`View ${msg.author.displayName}`}
+                        >
+                          <AvatarContent userId={msg.authorId}>
+                            {getInitials(msg.author.displayName)}
+                          </AvatarContent>
+                        </button>
                       )}
 
-                      <div className="flex items-start gap-3">
-                        {grouped ? (
-                          <div className="w-9 shrink-0 leading-none select-none text-center">
-                            <span
-                              title={formatMessageTime(msg.createdAt)}
-                              className="text-[10.5px] text-[var(--text-muted)] tabular-nums whitespace-nowrap"
-                            >
-                              {formatShortTime(msg.createdAt)}
-                            </span>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setMentionProfileUserId(msg.authorId)}
-                            className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 mt-0.5 cursor-pointer shadow-sm transition-opacity hover:opacity-90 ${getAvatarTone(msg.authorId)}`}
-                            title={`View ${msg.author.displayName}`}
-                          >
-                            <AvatarContent userId={msg.authorId}>
-                              {getInitials(msg.author.displayName)}
-                            </AvatarContent>
-                          </button>
-                        )}
-
-                        <div className="flex-1 min-w-0">
-                          {!isDeleted && !isOptimistic && msg.pinnedAt && (
-                            <div
-                              data-testid={`pinned-badge-${msg.id}`}
-                              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-warning mb-0.5"
-                            >
-                              <Pin className="h-3 w-3" />
-                              <span>Pinned by {msg.pinnedByName ?? "Member"}</span>
-                            </div>
-                          )}
-                          {!grouped &&
-                            (() => {
-                              const authorMeta = memberById.get(msg.authorId);
-                              const primaryCustomRole = authorMeta?.customRoles?.[0];
-                              const statusEmoji = authorMeta?.customStatusEmoji ?? null;
-                              const statusText = authorMeta?.customStatusText ?? null;
-                              return (
-                                <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setMentionProfileUserId(msg.authorId)}
-                                    className="text-[14px] font-semibold text-[var(--text-primary)] hover:underline cursor-pointer"
-                                  >
-                                    {msg.author.displayName}
-                                  </button>
-                                  {authorMeta?.role && authorMeta.role !== "member" && (
-                                    <RolePill role={authorMeta.role} />
-                                  )}
-                                  {primaryCustomRole && (
-                                    <RolePill
-                                      role={primaryCustomRole.name}
-                                      color={primaryCustomRole.color}
-                                    />
-                                  )}
-                                  {(statusEmoji || statusText) && (
-                                    <span
-                                      title={statusText ?? undefined}
-                                      aria-label={statusText ?? "Custom status"}
-                                      className="text-xs leading-none"
-                                    >
-                                      {statusEmoji ?? "💬"}
-                                    </span>
-                                  )}
-                                  <span
-                                    aria-hidden="true"
-                                    className="h-3.5 w-px bg-[var(--border-subtle)]"
-                                  />
-                                  <span className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
-                                    {formatMessageTime(msg.createdAt)}
-                                  </span>
-                                  {msg.ephemeralExpiresAt && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--status-warning-soft)] border border-[var(--status-warning)]/25 text-[10px] text-warning">
-                                      ⏳{" "}
-                                      {(() => {
-                                        const diffMs =
-                                          new Date(msg.ephemeralExpiresAt).getTime() - Date.now();
-                                        if (diffMs <= 0) return "Expiring";
-                                        const mins = Math.ceil(diffMs / 60_000);
-                                        if (mins < 60) return `Expires in ${mins}m`;
-                                        const hrs = Math.ceil(mins / 60);
-                                        if (hrs < 48) return `Expires in ${hrs}h`;
-                                        return `Expires in ${Math.ceil(hrs / 24)}d`;
-                                      })()}
-                                    </span>
-                                  )}
-                                  {isPending &&
-                                    sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
-                                      <span className="inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                        <span>sending...</span>
-                                        {msg.clientMsgId &&
-                                          heldClientMsgIds?.has(msg.clientMsgId) &&
-                                          onUndoSend && (
-                                            <button
-                                              type="button"
-                                              onClick={() => onUndoSend(msg.clientMsgId!)}
-                                              className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                                            >
-                                              Undo
-                                            </button>
-                                          )}
-                                      </span>
-                                    )}
-                                </div>
-                              );
-                            })()}
-
-                          {isDeleted ? (
-                            <p className="text-[13px] italic text-[var(--text-muted)] py-0.5">
-                              This message was deleted
-                            </p>
-                          ) : isEditing ? (
-                            <MessageComposer
-                              key={`edit-${msg.id}`}
-                              mode="edit"
-                              workspaceId={workspaceId}
-                              channelId={msg.channelId}
-                              channelName="message"
-                              placeholder="Edit message..."
-                              ariaLabel="Edit message"
-                              initialBody={msg.body ?? ""}
-                              initialAttachments={msg.attachments}
-                              isSavingEdit={isSavingEdit}
-                              onSaveEdit={(nextBody) => submitEdit(msg.id, nextBody)}
-                              onCancelEdit={cancelEdit}
-                              isArchived={false}
-                              isMember={true}
-                              isJoining={false}
-                              members={members}
-                              typingNames={[]}
-                              onJoinChannel={async () => {}}
-                              onSendMessage={() => {}}
-                            />
-                          ) : msg.isOneTimeView ? (
-                            <div className="my-1">
-                              {revealedSecrets[msg.id] ? (
-                                <div className="rounded-lg border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] p-3 space-y-1.5 max-w-xl">
-                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-warning">
-                                    <Lock className="h-3.5 w-3.5" />
-                                    <span>Revealed Secret Message</span>
-                                  </div>
-                                  <p className="text-[13px] text-[var(--text-primary)] whitespace-pre-wrap break-words">
-                                    {revealedSecrets[msg.id]}
-                                  </p>
-                                  <p className="text-[11px] text-[var(--text-muted)]">
-                                    This message has been destroyed from the server.
-                                  </p>
-                                </div>
-                              ) : msg.oneTimeViewedAt ? (
-                                <p className="text-[12.5px] italic text-[var(--text-muted)] py-0.5">
-                                  🔒 [This secret message has been viewed and destroyed]
-                                </p>
-                              ) : (
-                                <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-[var(--accent-primary-soft)] px-3 py-2 shadow-sm">
-                                  <span className="text-xs font-medium text-primary">
-                                    🔒 One-Time Secret Message
-                                  </span>
-                                  <span className="text-[var(--text-muted)]">•</span>
-                                  <button
-                                    type="button"
-                                    disabled={Boolean(revealingSecretIds[msg.id])}
-                                    onClick={() => void handleRevealSecret(msg.id)}
-                                    className="rounded px-2 py-0.5 text-xs font-semibold bg-primary hover:bg-primary-hover text-primary-foreground transition-colors disabled:opacity-50 cursor-pointer"
-                                  >
-                                    {revealingSecretIds[msg.id]
-                                      ? "Revealing..."
-                                      : "Click to Reveal & Destroy"}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          ) : msg.kind === "poll" && msg.poll && workspaceId ? (
-                            <PollCard
-                              poll={msg.poll}
-                              workspaceId={workspaceId}
-                              currentUserId={currentUserId}
-                              myRole={myRole}
-                              onPollUpdated={(updatedPoll) => {
-                                queryClient.setQueryData<ChannelMessageCache>(
-                                  messageKeys.channel(workspaceId, msg.channelId),
-                                  (prev) => {
-                                    if (!prev) return prev;
-                                    return {
-                                      ...prev,
-                                      messages: prev.messages.map((m) =>
-                                        m.id === msg.id ? { ...m, poll: updatedPoll } : m,
-                                      ),
-                                    };
-                                  },
-                                );
-                              }}
-                            />
-                          ) : (
-                            <div>
-                              <FormattedBody
-                                body={splitTextAndGif(msg.body).text}
-                                mentionTargets={mentionTargets}
-                                currentUserId={currentUserId}
-                                onMentionClick={(uid) => setMentionProfileUserId(uid)}
-                                highlightKeywords={highlightKeywords}
-                              />
-                              {msg.editedAt &&
-                                (workspaceId &&
-                                (msg.authorId === currentUserId || hasRole(myRole, "admin")) ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => void openEditHistory(msg)}
-                                    className="inline-block text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
-                                    title={`Edited ${formatMessageTime(msg.editedAt)} — view edit history`}
-                                  >
-                                    (edited)
-                                  </button>
-                                ) : (
-                                  <span
-                                    className="inline-block text-[11px] text-[var(--text-muted)]"
-                                    title={`Edited ${formatMessageTime(msg.editedAt)}`}
-                                  >
-                                    (edited)
-                                  </span>
-                                ))}
-                              {msg.forwardedFrom && (
-                                <div className="mt-1.5 rounded-lg border border-[var(--border-hairline)] border-l-2 border-l-primary bg-[var(--bg-elevated)]/70 px-3 py-2 text-xs space-y-1 max-w-xl">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (!workspaceId || !msg.forwardedFrom) return;
-                                      window.location.assign(
-                                        `/w/${workspaceId}/c/${msg.forwardedFrom.channelId}?jump=${msg.forwardedFrom.messageId}`,
-                                      );
-                                    }}
-                                    className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-primary hover:underline cursor-pointer text-left"
-                                  >
-                                    <span>
-                                      ↪ Forwarded from #{msg.forwardedFrom.channelName} •{" "}
-                                      {msg.forwardedFrom.authorName} •{" "}
-                                      {formatMessageTime(msg.forwardedFrom.createdAt)}
-                                    </span>
-                                  </button>
-                                  <p className="text-[12.5px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">
-                                    {msg.forwardedFrom.originalSnippet}
-                                  </p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {grouped &&
-                            isPending &&
-                            sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
-                              <div className="pointer-events-auto absolute right-4 top-1.5 z-10 inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                                <span>sending...</span>
-                                {msg.clientMsgId &&
-                                  heldClientMsgIds?.has(msg.clientMsgId) &&
-                                  onUndoSend && (
+                      <div className="relative flex min-w-0 flex-1 flex-wrap items-start gap-x-2">
+                        <div
+                          className={`message-box relative min-w-0 ${
+                            // As wide as the text; an editor, poll or block needs a set width
+                            isEditing
+                              ? "w-full max-w-[820px]"
+                              : msg.kind === "poll" || (msg.blocks?.length ?? 0) > 0
+                                ? "w-full max-w-[560px]"
+                                : "w-fit max-w-full [@media(hover:hover)]:@min-[640px]:max-w-[min(820px,calc(100%-206px))]"
+                          } rounded-2xl px-3 py-2 transition-colors ${
+                            grouped ? "glass-card" : "isolate rounded-tl-none"
+                          } ${isHighlighted ? "flash-jump-highlight ring-1 ring-primary/50" : ""}`}
+                        >
+                          {!grouped && <BubbleWithTail />}
+                          <div className="min-w-0">
+                            {!isDeleted && !isOptimistic && msg.pinnedAt && (
+                              <div
+                                data-testid={`pinned-badge-${msg.id}`}
+                                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-warning mb-0.5"
+                              >
+                                <Pin className="h-3 w-3" />
+                                <span>Pinned by {msg.pinnedByName ?? "Member"}</span>
+                              </div>
+                            )}
+                            {!grouped &&
+                              (() => {
+                                const authorMeta = memberById.get(msg.authorId);
+                                const primaryCustomRole = authorMeta?.customRoles?.[0];
+                                const statusEmoji = authorMeta?.customStatusEmoji ?? null;
+                                const statusText = authorMeta?.customStatusText ?? null;
+                                return (
+                                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
                                     <button
                                       type="button"
-                                      onClick={() => onUndoSend(msg.clientMsgId!)}
-                                      className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                      onClick={() => setMentionProfileUserId(msg.authorId)}
+                                      className="text-[14px] font-semibold text-[var(--text-primary)] hover:underline cursor-pointer"
                                     >
-                                      Undo
+                                      {msg.author.displayName}
                                     </button>
-                                  )}
-                              </div>
-                            )}
-
-                          {!isDeleted && splitTextAndGif(msg.body).gifUrl && (
-                            <div className="mt-2">
-                              <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
-                                <img
-                                  src={splitTextAndGif(msg.body).gifUrl!}
-                                  alt="GIF preview"
-                                  loading="lazy"
-                                  className="max-h-64 max-w-xs sm:max-w-sm object-contain"
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {!isDeleted && Array.isArray(msg.blocks) && msg.blocks.length > 0 && (
-                            <BlockKitRenderer
-                              blocks={msg.blocks}
-                              workspaceId={workspaceId ?? ""}
-                              channelId={msg.channelId}
-                              messageId={msg.id}
-                            />
-                          )}
-
-                          {!isDeleted && msg.attachments && msg.attachments.length > 0 && (
-                            <div className="mt-2 space-y-2" aria-label="Message attachments">
-                              {(() => {
-                                const imageAttachments = msg.attachments.filter((att) =>
-                                  att.mimeType.startsWith("image/"),
-                                );
-                                const fileAttachments = msg.attachments.filter(
-                                  (att) => !att.mimeType.startsWith("image/"),
-                                );
-                                return (
-                                  <>
-                                    {imageAttachments.length > 0 && (
-                                      <div className="flex flex-wrap gap-2.5">
-                                        {imageAttachments.map((att) => {
-                                          if (att.quarantineStatus === "infected") {
-                                            return (
-                                              <div
-                                                key={att.id}
-                                                data-testid="attachment-quarantined"
-                                                className="flex items-center gap-2 rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] px-3 py-2 text-xs text-danger"
-                                              >
-                                                <span className=" font-medium blur-[2px] select-none">
-                                                  {att.fileName}
-                                                </span>
-                                                <span className="font-semibold">
-                                                  Quarantined (blocked)
-                                                </span>
-                                              </div>
-                                            );
-                                          }
-                                          const previewUrl = sanitizeAttachmentUrl(
-                                            att.thumbnailUrl || att.url,
-                                          );
-                                          if (!previewUrl) return null;
-                                          return (
-                                            <button
-                                              key={att.id}
-                                              type="button"
-                                              aria-label={`Preview ${att.fileName}`}
-                                              onClick={() => {
-                                                setLightboxZoom(100);
-                                                setLightboxAttachment(att);
-                                              }}
-                                              className="group/img relative overflow-hidden rounded-lg border border-[var(--border-hairline)] hover:border-primary/50 bg-[var(--bg-elevated)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors"
-                                            >
-                                              <img
-                                                src={previewUrl}
-                                                alt={att.fileName}
-                                                loading="lazy"
-                                                data-testid="attachment-image"
-                                                className="max-h-52 w-full sm:w-auto max-w-full sm:max-w-xs object-cover transition-transform duration-200 group-hover/img:scale-[1.03]"
-                                              />
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
+                                    {authorMeta?.role && authorMeta.role !== "member" && (
+                                      <RolePill role={authorMeta.role} />
                                     )}
-                                    {fileAttachments.length > 0 && (
-                                      <div className="flex flex-wrap gap-2.5">
-                                        {fileAttachments.map((att) => {
-                                          if (att.quarantineStatus === "infected") {
-                                            return (
-                                              <div
-                                                key={att.id}
-                                                data-testid="attachment-quarantined"
-                                                className="flex items-center gap-2 rounded-lg border border-danger/30 bg-[var(--status-danger-soft)] px-3.5 py-2.5 text-xs text-danger max-w-full sm:max-w-sm"
-                                              >
-                                                <span className=" font-medium blur-[2px] select-none truncate">
-                                                  {att.fileName}
-                                                </span>
-                                                <span className="font-semibold shrink-0">
-                                                  Quarantined (blocked)
-                                                </span>
-                                              </div>
-                                            );
-                                          }
-                                          const safeUrl = sanitizeAttachmentUrl(att.url);
-                                          const FileIcon =
-                                            att.mimeType === "application/zip"
-                                              ? FileArchive
-                                              : FileText;
-                                          return (
-                                            <div
-                                              key={att.id}
-                                              data-testid="attachment-file-card"
-                                              className="flex items-center gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs max-w-full sm:max-w-sm"
-                                            >
-                                              <div className="p-2 rounded-lg bg-[var(--accent-primary-soft)] border border-primary/25 text-primary shrink-0">
-                                                <FileIcon className="h-4 w-4" />
-                                              </div>
-                                              <div className="min-w-0 flex-1">
-                                                <div className=" font-medium text-[var(--text-primary)] truncate">
-                                                  {att.fileName}
-                                                </div>
-                                                <div className=" text-[11px] text-[var(--text-muted)]">
-                                                  {formatAttachmentSize(att.fileSize)}
-                                                </div>
-                                              </div>
-                                              {safeUrl && (
-                                                <a
-                                                  href={safeUrl}
-                                                  download={att.fileName}
-                                                  onClick={() => rememberDownload(workspaceId, att)}
-                                                  target="_blank"
-                                                  rel="noopener noreferrer"
-                                                  aria-label={`Download ${att.fileName}`}
-                                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0"
-                                                >
-                                                  <Download className="h-3.5 w-3.5" />
-                                                </a>
-                                              )}
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
+                                    {primaryCustomRole && (
+                                      <RolePill
+                                        role={primaryCustomRole.name}
+                                        color={primaryCustomRole.color}
+                                      />
                                     )}
-                                  </>
+                                    {(statusEmoji || statusText) && (
+                                      <span
+                                        title={statusText ?? undefined}
+                                        aria-label={statusText ?? "Custom status"}
+                                        className="text-xs leading-none"
+                                      >
+                                        {statusEmoji ?? "💬"}
+                                      </span>
+                                    )}
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-3.5 w-px bg-[var(--border-subtle)]"
+                                    />
+                                    <span className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                                      {formatMessageTime(msg.createdAt)}
+                                    </span>
+                                    {msg.ephemeralExpiresAt && (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--status-warning-soft)] border border-[var(--status-warning)]/25 text-[10px] text-warning">
+                                        ⏳{" "}
+                                        {(() => {
+                                          const diffMs =
+                                            new Date(msg.ephemeralExpiresAt).getTime() - Date.now();
+                                          if (diffMs <= 0) return "Expiring";
+                                          const mins = Math.ceil(diffMs / 60_000);
+                                          if (mins < 60) return `Expires in ${mins}m`;
+                                          const hrs = Math.ceil(mins / 60);
+                                          if (hrs < 48) return `Expires in ${hrs}h`;
+                                          return `Expires in ${Math.ceil(hrs / 24)}d`;
+                                        })()}
+                                      </span>
+                                    )}
+                                    {isPending &&
+                                      sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                                        <span className="inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                          <span>sending...</span>
+                                          {msg.clientMsgId &&
+                                            heldClientMsgIds?.has(msg.clientMsgId) &&
+                                            onUndoSend && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onUndoSend(msg.clientMsgId!)}
+                                                className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                              >
+                                                Undo
+                                              </button>
+                                            )}
+                                        </span>
+                                      )}
+                                  </div>
                                 );
                               })()}
-                            </div>
-                          )}
 
-                          {!isDeleted && !isOptimistic && msg.unfurls && msg.unfurls.length > 0 && (
-                            <div className="space-y-1.5" aria-label="Link previews">
-                              {msg.unfurls.map((unfurl) =>
-                                unfurl.provider === "gdrive" ||
-                                unfurl.kind.startsWith("gdrive_") ? (
-                                  <GoogleDriveUnfurlCard
-                                    key={unfurl.id || unfurl.url}
-                                    unfurl={unfurl}
-                                  />
-                                ) : unfurl.provider === "generic" ||
-                                  unfurl.kind === "generic_link" ? (
-                                  <a
-                                    key={unfurl.id || unfurl.url}
-                                    href={sanitizeAttachmentUrl(unfurl.url) ?? "#"}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    data-testid="generic-unfurl-card"
-                                    className="mt-1.5 flex items-start gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-xs hover:border-primary/40 transition-colors max-w-full sm:max-w-lg"
-                                  >
-                                    <div className="min-w-0 flex-1 space-y-1">
-                                      {typeof unfurl.metadata?.siteName === "string" && (
-                                        <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-                                          {unfurl.metadata.siteName}
-                                        </div>
-                                      )}
-                                      <div className="font-semibold text-[var(--text-primary)] truncate">
-                                        {unfurl.title}
-                                      </div>
-                                      {unfurl.subtitle && (
-                                        <div className="text-[var(--text-secondary)] line-clamp-2">
-                                          {unfurl.subtitle}
-                                        </div>
-                                      )}
+                            {isDeleted ? (
+                              <p className="text-[13px] italic text-[var(--text-muted)] py-0.5">
+                                This message was deleted
+                              </p>
+                            ) : isEditing ? (
+                              <MessageComposer
+                                key={`edit-${msg.id}`}
+                                mode="edit"
+                                workspaceId={workspaceId}
+                                channelId={msg.channelId}
+                                channelName="message"
+                                placeholder="Edit message..."
+                                ariaLabel="Edit message"
+                                initialBody={msg.body ?? ""}
+                                initialAttachments={msg.attachments}
+                                isSavingEdit={isSavingEdit}
+                                onSaveEdit={(nextBody) => submitEdit(msg.id, nextBody)}
+                                onCancelEdit={cancelEdit}
+                                isArchived={false}
+                                isMember={true}
+                                isJoining={false}
+                                members={members}
+                                typingNames={[]}
+                                onJoinChannel={async () => {}}
+                                onSendMessage={() => {}}
+                              />
+                            ) : msg.isOneTimeView ? (
+                              <div className="my-1">
+                                {revealedSecrets[msg.id] ? (
+                                  <div className="rounded-lg border border-[var(--status-warning)]/35 bg-[var(--status-warning-soft)] p-3 space-y-1.5 max-w-xl">
+                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-warning">
+                                      <Lock className="h-3.5 w-3.5" />
+                                      <span>Revealed Secret Message</span>
                                     </div>
-                                    {typeof unfurl.metadata?.image === "string" &&
-                                      /^https?:\/\//i.test(unfurl.metadata.image) && (
-                                        <img
-                                          src={unfurl.metadata.image}
-                                          alt={unfurl.title}
-                                          loading="lazy"
-                                          className="h-14 w-20 rounded object-cover shrink-0 border border-[var(--border-hairline)]"
-                                        />
-                                      )}
-                                  </a>
+                                    <p className="text-[13px] text-[var(--text-primary)] whitespace-pre-wrap break-words">
+                                      {revealedSecrets[msg.id]}
+                                    </p>
+                                    <p className="text-[11px] text-[var(--text-muted)]">
+                                      This message has been destroyed from the server.
+                                    </p>
+                                  </div>
+                                ) : msg.oneTimeViewedAt ? (
+                                  <p className="text-[12.5px] italic text-[var(--text-muted)] py-0.5">
+                                    🔒 [This secret message has been viewed and destroyed]
+                                  </p>
                                 ) : (
-                                  <GitHubUnfurlCard key={unfurl.id || unfurl.url} unfurl={unfurl} />
-                                ),
-                              )}
-                            </div>
-                          )}
-
-                          {/* Failed optimistic send controls */}
-                          {isFailed && msg.clientMsgId && (
-                            <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--status-danger-soft)] border border-danger/35 text-xs text-danger">
-                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                              <span className="font-semibold">Failed</span>
-                              {msg.errorMessage && msg.errorMessage !== "Failed to send" && (
-                                <span className="text-[11px] opacity-90">({msg.errorMessage})</span>
-                              )}
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onRetrySend(msg)}
-                                className="h-6 px-2 text-xs border-danger/40 text-danger hover:bg-[var(--status-danger-soft)]"
-                              >
-                                Retry
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => onDiscardPending(msg.clientMsgId!)}
-                                className="h-6 px-2 text-xs text-[var(--text-muted)]"
-                              >
-                                Discard
-                              </Button>
-                            </div>
-                          )}
-
-                          {/* Reaction pills */}
-                          {!isDeleted && !isOptimistic && msg.reactions.length > 0 && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {msg.reactions.map((reaction) => (
-                                <button
-                                  key={reaction.emoji}
-                                  type="button"
-                                  disabled={!canReact && !workspaceId}
-                                  onClick={() => {
-                                    if (workspaceId)
-                                      setReactorsOf({ messageId: msg.id, emoji: reaction.emoji });
-                                    else toggleReaction(msg, reaction.emoji);
-                                  }}
-                                  aria-pressed={reaction.reactedByMe}
-                                  aria-label={`Reaction ${reaction.emoji} count ${reaction.count}`}
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] border transition-colors ${
-                                    reaction.reactedByMe
-                                      ? "bg-[var(--accent-primary-soft)] border-primary/40 text-text font-medium"
-                                      : "bg-surface border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-subtle"
-                                  } ${canReact || workspaceId ? "cursor-pointer" : "cursor-default opacity-80"}`}
-                                >
-                                  <span>{reaction.emoji}</span>
-                                  <span className="text-[12px] tabular-nums">{reaction.count}</span>
-                                </button>
-                              ))}
-                              {canReact && (
-                                <AddReactionButton onPick={(emoji) => toggleReaction(msg, emoji)} />
-                              )}
-                            </div>
-                          )}
-
-                          {/* Thread reply count pill */}
-                          {!isDeleted &&
-                            !isOptimistic &&
-                            !msg.parentId &&
-                            (msg.replyCount ?? 0) > 0 && (
-                              <div className="mt-2">
-                                <button
-                                  type="button"
-                                  data-testid={`thread-reply-pill-${msg.id}`}
-                                  onClick={() => onOpenThread?.(msg.id)}
-                                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface hover:bg-subtle border border-[var(--border-hairline)] shadow-sm text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                                >
-                                  <span className="font-semibold text-primary">
-                                    {msg.replyCount} {msg.replyCount === 1 ? "reply" : "replies"}
-                                  </span>
-                                  {msg.lastReplyAt && (
-                                    <span className="text-[12px] font-normal text-muted">
-                                      Last reply {formatRelativeReplyTime(msg.lastReplyAt)}
+                                  <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-[var(--accent-primary-soft)] px-3 py-2 shadow-sm">
+                                    <span className="text-xs font-medium text-primary">
+                                      🔒 One-Time Secret Message
                                     </span>
-                                  )}
-                                </button>
+                                    <span className="text-[var(--text-muted)]">•</span>
+                                    <button
+                                      type="button"
+                                      disabled={Boolean(revealingSecretIds[msg.id])}
+                                      onClick={() => void handleRevealSecret(msg.id)}
+                                      className="rounded px-2 py-0.5 text-xs font-semibold bg-primary hover:bg-primary-hover text-primary-foreground transition-colors disabled:opacity-50 cursor-pointer"
+                                    >
+                                      {revealingSecretIds[msg.id]
+                                        ? "Revealing..."
+                                        : "Click to Reveal & Destroy"}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ) : msg.kind === "poll" && msg.poll && workspaceId ? (
+                              <PollCard
+                                poll={msg.poll}
+                                workspaceId={workspaceId}
+                                currentUserId={currentUserId}
+                                myRole={myRole}
+                                onPollUpdated={(updatedPoll) => {
+                                  queryClient.setQueryData<ChannelMessageCache>(
+                                    messageKeys.channel(workspaceId, msg.channelId),
+                                    (prev) => {
+                                      if (!prev) return prev;
+                                      return {
+                                        ...prev,
+                                        messages: prev.messages.map((m) =>
+                                          m.id === msg.id ? { ...m, poll: updatedPoll } : m,
+                                        ),
+                                      };
+                                    },
+                                  );
+                                }}
+                              />
+                            ) : (
+                              <div>
+                                {splitTextAndGif(msg.body).text.trim().length > 0 && (
+                                  <FormattedBody
+                                    body={splitTextAndGif(msg.body).text}
+                                    mentionTargets={mentionTargets}
+                                    currentUserId={currentUserId}
+                                    onMentionClick={(uid) => setMentionProfileUserId(uid)}
+                                    highlightKeywords={highlightKeywords}
+                                  />
+                                )}
+                                {msg.editedAt &&
+                                  (workspaceId &&
+                                  (msg.authorId === currentUserId || hasRole(myRole, "admin")) ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void openEditHistory(msg)}
+                                      className="inline-block text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                                      title={`Edited ${formatMessageTime(msg.editedAt)} — view edit history`}
+                                    >
+                                      (edited)
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className="inline-block text-[11px] text-[var(--text-muted)]"
+                                      title={`Edited ${formatMessageTime(msg.editedAt)}`}
+                                    >
+                                      (edited)
+                                    </span>
+                                  ))}
+                                {msg.forwardedFrom && (
+                                  <div className="mt-1.5 rounded-lg border border-[var(--border-hairline)] border-l-2 border-l-primary bg-[var(--bg-elevated)]/70 px-3 py-2 text-xs space-y-1 max-w-xl">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!workspaceId || !msg.forwardedFrom) return;
+                                        window.location.assign(
+                                          `/w/${workspaceId}/c/${msg.forwardedFrom.channelId}?jump=${msg.forwardedFrom.messageId}`,
+                                        );
+                                      }}
+                                      className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-primary hover:underline cursor-pointer text-left"
+                                    >
+                                      <span>
+                                        ↪ Forwarded from #{msg.forwardedFrom.channelName} •{" "}
+                                        {msg.forwardedFrom.authorName} •{" "}
+                                        {formatMessageTime(msg.forwardedFrom.createdAt)}
+                                      </span>
+                                    </button>
+                                    <p className="text-[12.5px] text-[var(--text-secondary)] whitespace-pre-wrap break-words">
+                                      {msg.forwardedFrom.originalSnippet}
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             )}
+
+                            {grouped &&
+                              isPending &&
+                              sendingNowMs - new Date(msg.createdAt).getTime() >= 1000 && (
+                                <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] leading-none text-primary">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <span>sending...</span>
+                                  {msg.clientMsgId &&
+                                    heldClientMsgIds?.has(msg.clientMsgId) &&
+                                    onUndoSend && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onUndoSend(msg.clientMsgId!)}
+                                        className="rounded px-1 text-[11px] leading-none font-semibold text-warning hover:bg-[var(--status-warning-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+                                      >
+                                        Undo
+                                      </button>
+                                    )}
+                                </div>
+                              )}
+
+                            {!isDeleted && splitTextAndGif(msg.body).gifUrl && (
+                              <div className="mt-2">
+                                <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                  <img
+                                    src={splitTextAndGif(msg.body).gifUrl!}
+                                    alt="GIF preview"
+                                    loading="lazy"
+                                    className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {!isDeleted && Array.isArray(msg.blocks) && msg.blocks.length > 0 && (
+                              <BlockKitRenderer
+                                blocks={msg.blocks}
+                                workspaceId={workspaceId ?? ""}
+                                channelId={msg.channelId}
+                                messageId={msg.id}
+                              />
+                            )}
+
+                            {!isDeleted && msg.attachments && msg.attachments.length > 0 && (
+                              <MessageAttachments
+                                attachments={msg.attachments}
+                                workspaceId={workspaceId}
+                                hasText={splitTextAndGif(msg.body).text.trim().length > 0}
+                                onPreviewImage={setImagePreview}
+                              />
+                            )}
+
+                            {!isDeleted &&
+                              !isOptimistic &&
+                              msg.unfurls &&
+                              msg.unfurls.length > 0 && (
+                                <div className="space-y-1.5" aria-label="Link previews">
+                                  {msg.unfurls.map((unfurl) =>
+                                    unfurl.provider === "gdrive" ||
+                                    unfurl.kind.startsWith("gdrive_") ? (
+                                      <GoogleDriveUnfurlCard
+                                        key={unfurl.id || unfurl.url}
+                                        unfurl={unfurl}
+                                      />
+                                    ) : unfurl.provider === "generic" ||
+                                      unfurl.kind === "generic_link" ? (
+                                      <a
+                                        key={unfurl.id || unfurl.url}
+                                        href={sanitizeAttachmentUrl(unfurl.url) ?? "#"}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        data-testid="generic-unfurl-card"
+                                        className="mt-1.5 flex items-start gap-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-xs hover:border-primary/40 transition-colors max-w-full sm:max-w-lg"
+                                      >
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                          {typeof unfurl.metadata?.siteName === "string" && (
+                                            <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
+                                              {unfurl.metadata.siteName}
+                                            </div>
+                                          )}
+                                          <div className="font-semibold text-[var(--text-primary)] truncate">
+                                            {unfurl.title}
+                                          </div>
+                                          {unfurl.subtitle && (
+                                            <div className="text-[var(--text-secondary)] line-clamp-2">
+                                              {unfurl.subtitle}
+                                            </div>
+                                          )}
+                                        </div>
+                                        {typeof unfurl.metadata?.image === "string" &&
+                                          /^https?:\/\//i.test(unfurl.metadata.image) && (
+                                            <img
+                                              src={unfurl.metadata.image}
+                                              alt={unfurl.title}
+                                              loading="lazy"
+                                              className="h-14 w-20 rounded object-cover shrink-0 border border-[var(--border-hairline)]"
+                                            />
+                                          )}
+                                      </a>
+                                    ) : (
+                                      <GitHubUnfurlCard
+                                        key={unfurl.id || unfurl.url}
+                                        unfurl={unfurl}
+                                      />
+                                    ),
+                                  )}
+                                </div>
+                              )}
+
+                            {/* Failed optimistic send controls */}
+                            {isFailed && msg.clientMsgId && (
+                              <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--status-danger-soft)] border border-danger/35 text-xs text-danger">
+                                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                <span className="font-semibold">Failed</span>
+                                {msg.errorMessage && msg.errorMessage !== "Failed to send" && (
+                                  <span className="text-[11px] opacity-90">
+                                    ({msg.errorMessage})
+                                  </span>
+                                )}
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => onRetrySend(msg)}
+                                  className="h-6 px-2 text-xs border-danger/40 text-danger hover:bg-[var(--status-danger-soft)]"
+                                >
+                                  Retry
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => onDiscardPending(msg.clientMsgId!)}
+                                  className="h-6 px-2 text-xs text-[var(--text-muted)]"
+                                >
+                                  Discard
+                                </Button>
+                              </div>
+                            )}
+
+                            {/* Reaction pills */}
+                            {!isDeleted && !isOptimistic && msg.reactions.length > 0 && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                {msg.reactions.map((reaction) => (
+                                  <button
+                                    key={reaction.emoji}
+                                    type="button"
+                                    disabled={!canReact && !workspaceId}
+                                    onClick={() => {
+                                      if (workspaceId)
+                                        setReactorsOf({ messageId: msg.id, emoji: reaction.emoji });
+                                      else toggleReaction(msg, reaction.emoji);
+                                    }}
+                                    aria-pressed={reaction.reactedByMe}
+                                    aria-label={`Reaction ${reaction.emoji} count ${reaction.count}`}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[13px] border transition-colors ${
+                                      reaction.reactedByMe
+                                        ? "bg-[var(--accent-primary-soft)] border-primary/40 text-text font-medium"
+                                        : "bg-surface border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-subtle"
+                                    } ${canReact || workspaceId ? "cursor-pointer" : "cursor-default opacity-80"}`}
+                                  >
+                                    <span>{reaction.emoji}</span>
+                                    <span className="text-[12px] tabular-nums">
+                                      {reaction.count}
+                                    </span>
+                                  </button>
+                                ))}
+                                {canReact && (
+                                  <AddReactionButton
+                                    onPick={(emoji) => toggleReaction(msg, emoji)}
+                                  />
+                                )}
+                              </div>
+                            )}
+
+                            {/* Thread reply count pill */}
+                            {!isDeleted &&
+                              !isOptimistic &&
+                              !msg.parentId &&
+                              (msg.replyCount ?? 0) > 0 && (
+                                <div className="mt-2">
+                                  <button
+                                    type="button"
+                                    data-testid={`thread-reply-pill-${msg.id}`}
+                                    onClick={() => onOpenThread?.(msg.id)}
+                                    className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface hover:bg-subtle border border-[var(--border-hairline)] shadow-sm text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                  >
+                                    <span className="font-semibold text-primary">
+                                      {msg.replyCount} {msg.replyCount === 1 ? "reply" : "replies"}
+                                    </span>
+                                    {msg.lastReplyAt && (
+                                      <span className="text-[12px] font-normal text-muted">
+                                        Last reply {formatRelativeReplyTime(msg.lastReplyAt)}
+                                      </span>
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                          </div>
                         </div>
+                        {showActions && (
+                          <MessageActions
+                            isPinned={isPinned}
+                            isSaved={isSaved}
+                            isOwn={isOwn}
+                            forceVisible={touchToolbarMsgId === msg.id}
+                            onReact={canReact ? (emoji) => toggleReaction(msg, emoji) : undefined}
+                            onReply={canReplyInThread ? () => onOpenThread!(msg.id) : undefined}
+                            onEdit={canEdit ? () => startEdit(msg) : undefined}
+                            onDeleteForMe={onHideMessage ? () => onHideMessage(msg) : undefined}
+                            onDeleteForEveryone={
+                              canDelete ? () => setDeleteTargetId(msg.id) : undefined
+                            }
+                            onTogglePin={canPinOrUnpin ? () => onTogglePin!(msg) : undefined}
+                            onMarkUnread={canMarkUnread ? () => onMarkUnread!(msg) : undefined}
+                            onToggleSave={
+                              onToggleSave ? () => onToggleSave(msg, isSaved) : undefined
+                            }
+                            onForward={
+                              workspaceId && !msg.isOneTimeView && !msg.ephemeralExpiresAt
+                                ? () => setForwardTargetMsg(msg)
+                                : undefined
+                            }
+                            onRemind={
+                              onScheduleReminder
+                                ? (input, label) => onScheduleReminder(msg, input, label)
+                                : undefined
+                            }
+                            onCopy={
+                              msg.body && !msg.isOneTimeView
+                                ? () => void copyMessage(msg)
+                                : undefined
+                            }
+                            onInfo={
+                              workspaceId &&
+                              !msg.parentId &&
+                              !msg.isOneTimeView &&
+                              !msg.ephemeralExpiresAt
+                                ? () => setReceiptTargetMsg(msg)
+                                : undefined
+                            }
+                            onReplyPrivately={
+                              onReplyPrivately ? () => void onReplyPrivately(msg) : undefined
+                            }
+                          />
+                        )}
                       </div>
                     </div>
                   )}
@@ -1521,81 +1452,13 @@ export function MessageList({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={Boolean(lightboxAttachment)}
-        onOpenChange={(open) => {
-          if (!open) setLightboxAttachment(null);
-        }}
-      >
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="truncate text-sm">{lightboxAttachment?.fileName}</DialogTitle>
-            <DialogDescription className=" text-xs">
-              {lightboxAttachment ? formatAttachmentSize(lightboxAttachment.fileSize) : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {lightboxAttachment && sanitizeAttachmentUrl(lightboxAttachment.url) && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 overflow-auto max-h-[65vh]">
-                <img
-                  src={sanitizeAttachmentUrl(lightboxAttachment.url)!}
-                  alt={lightboxAttachment.fileName}
-                  style={{
-                    transform: `scale(${lightboxZoom / 100})`,
-                    transition: "transform 150ms ease",
-                  }}
-                  className="max-h-[60vh] max-w-full object-contain rounded"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    aria-label="Zoom out"
-                    onClick={() => setLightboxZoom((z) => Math.max(75, z - 25))}
-                    className="h-8 w-8"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                  </Button>
-                  <span className=" text-xs text-[var(--text-secondary)] w-12 text-center tabular-nums">
-                    {lightboxZoom}%
-                  </span>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    aria-label="Zoom in"
-                    onClick={() => setLightboxZoom((z) => Math.min(200, z + 25))}
-                    className="h-8 w-8"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    aria-label="Reset zoom"
-                    onClick={() => setLightboxZoom(100)}
-                    className="h-8 w-8"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-                <a
-                  href={sanitizeAttachmentUrl(lightboxAttachment.url)!}
-                  download={lightboxAttachment.fileName}
-                  onClick={() => rememberDownload(workspaceId, lightboxAttachment)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] px-3 py-1.5 text-xs font-medium text-white transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download
-                </a>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {imagePreview && (
+        <ImageLightbox
+          {...imagePreview}
+          workspaceId={workspaceId}
+          onClose={() => setImagePreview(null)}
+        />
+      )}
 
       <Dialog
         open={Boolean(mentionProfileMember)}

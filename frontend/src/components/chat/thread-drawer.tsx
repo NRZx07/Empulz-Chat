@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MessageSquare, RefreshCw } from "lucide-react";
 import { Button } from "../ui/button";
@@ -7,6 +7,7 @@ import { ApiError } from "../../lib/api-client";
 import type { MentionTarget } from "../../lib/markdown-lite";
 import {
   addOptimisticMessage,
+  applyOwnThreadReplyToChannelCache,
   discardOptimisticMessage,
   markOptimisticFailed,
   messageKeys,
@@ -22,9 +23,13 @@ import { getAvatarTone } from "../../lib/avatar-colors";
 import type { ChannelDto, WorkspaceMemberDto } from "../../lib/workspace-api";
 import { useAuthStore } from "../../stores/auth";
 import { FormattedBody } from "../messages/formatted-body";
+import { MessageAttachments } from "../messages/message-attachments";
+import { splitTextAndGif } from "../../lib/gif-message";
 import { AvatarContent } from "../ui/avatar-content";
 import { formatShortTime } from "../messages/message-list";
-import { MessageComposer } from "../messages/message-composer";
+import { MessageComposer, type MessageComposerHandle } from "../messages/message-composer";
+import { FileDropOverlay } from "../ui/file-drop-overlay";
+import { useFileDropZone } from "../../lib/file-drop";
 
 interface ThreadDrawerProps {
   workspaceId: string;
@@ -79,6 +84,23 @@ export function ThreadDrawer({
   const isDm = channel.type === "dm";
   const isArchived = !isDm && Boolean(channel.archivedAt);
   const channelName = isDm ? (channel.otherUser?.displayName ?? "Direct Message") : channel.name;
+  const threadComposerRef = useRef<MessageComposerHandle | null>(null);
+  const currentMemberTimeout = members.find((m) => m.id === currentUserId)?.timeoutUntil ?? null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!currentMemberTimeout) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [currentMemberTimeout]);
+  const isTimedOut = Boolean(
+    currentMemberTimeout && new Date(currentMemberTimeout).getTime() > nowMs,
+  );
+  const canDropFiles = Boolean(workspaceId) && channel.isMember && !isArchived && !isTimedOut;
+  const { isDragOver, dragProps } = useFileDropZone({
+    enabled: canDropFiles,
+    onFiles: (files) => threadComposerRef.current?.addFiles(files),
+    onFolderRejected: () => threadComposerRef.current?.showNotice("Folders can't be attached"),
+  });
 
   const mentionTargets = useMemo<MentionTarget[]>(
     () => members.map((m) => ({ userId: m.id, displayName: m.displayName })),
@@ -156,17 +178,20 @@ export function ThreadDrawer({
         attachmentIds,
       });
 
+      let alreadyConfirmedInThread = false;
+      let confirmedThreadCount = 1;
       queryClient.setQueryData<ThreadCache>(cacheKey, (prev) => {
         if (!prev) return prev;
+        alreadyConfirmedInThread = prev.replies.some(
+          (r) => !r.optimisticStatus && (r.id === serverReply.id || r.clientMsgId === clientMsgId),
+        );
         const resolved = resolveOptimisticMessage(
           { messages: prev.replies, hasMore: Boolean(prev.nextCursor) },
           clientMsgId,
           serverReply,
         );
-        const replyCount = Math.max(
-          prev.parentMessage.replyCount ?? 0,
-          resolved.messages.filter((m) => !m.optimisticStatus).length,
-        );
+        confirmedThreadCount = resolved.messages.filter((m) => !m.optimisticStatus).length;
+        const replyCount = Math.max(prev.parentMessage.replyCount ?? 0, confirmedThreadCount);
         return {
           ...prev,
           parentMessage: {
@@ -180,18 +205,13 @@ export function ThreadDrawer({
 
       queryClient.setQueryData<ChannelMessageCache>(channelMsgKey, (prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          messages: prev.messages.map((m) =>
-            m.id === parentId
-              ? {
-                  ...m,
-                  replyCount: Math.max((m.replyCount ?? 0) + 1, 1),
-                  lastReplyAt: serverReply.createdAt,
-                }
-              : m,
-          ),
-        };
+        return applyOwnThreadReplyToChannelCache(
+          prev,
+          parentId,
+          serverReply,
+          confirmedThreadCount,
+          alreadyConfirmedInThread,
+        );
       });
     } catch (err) {
       let errorMessage = "Failed to send reply";
@@ -301,7 +321,9 @@ export function ThreadDrawer({
       closeAriaLabel="Close thread"
       onClose={onClose}
       scrollable={false}
+      {...dragProps}
     >
+      <FileDropOverlay visible={isDragOver} />
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {threadQuery.isLoading ? (
           <div role="status" className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -350,11 +372,40 @@ export function ThreadDrawer({
                       This message was deleted
                     </p>
                   ) : (
-                    <FormattedBody
-                      body={parentMessage.body ?? ""}
-                      mentionTargets={mentionTargets}
-                      currentUserId={currentUserId}
-                    />
+                    (() => {
+                      const { text, gifUrl } = splitTextAndGif(parentMessage.body ?? "");
+                      const hasText = text.trim().length > 0;
+                      return (
+                        <>
+                          {hasText && (
+                            <FormattedBody
+                              body={text}
+                              mentionTargets={mentionTargets}
+                              currentUserId={currentUserId}
+                            />
+                          )}
+                          {gifUrl && (
+                            <div className={hasText ? "mt-2" : ""}>
+                              <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                <img
+                                  src={gifUrl}
+                                  alt="GIF preview"
+                                  loading="lazy"
+                                  className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {parentMessage.attachments && parentMessage.attachments.length > 0 && (
+                            <MessageAttachments
+                              attachments={parentMessage.attachments}
+                              workspaceId={workspaceId}
+                              hasText={hasText}
+                            />
+                          )}
+                        </>
+                      );
+                    })()
                   )}
                 </div>
               </div>
@@ -425,11 +476,40 @@ export function ThreadDrawer({
                             This message was deleted
                           </p>
                         ) : (
-                          <FormattedBody
-                            body={reply.body ?? ""}
-                            mentionTargets={mentionTargets}
-                            currentUserId={currentUserId}
-                          />
+                          (() => {
+                            const { text, gifUrl } = splitTextAndGif(reply.body ?? "");
+                            const hasText = text.trim().length > 0;
+                            return (
+                              <>
+                                {hasText && (
+                                  <FormattedBody
+                                    body={text}
+                                    mentionTargets={mentionTargets}
+                                    currentUserId={currentUserId}
+                                  />
+                                )}
+                                {gifUrl && (
+                                  <div className={hasText ? "mt-2" : ""}>
+                                    <div className="inline-block overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                                      <img
+                                        src={gifUrl}
+                                        alt="GIF preview"
+                                        loading="lazy"
+                                        className="max-h-64 max-w-xs sm:max-w-sm object-contain"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                                {reply.attachments && reply.attachments.length > 0 && (
+                                  <MessageAttachments
+                                    attachments={reply.attachments}
+                                    workspaceId={workspaceId}
+                                    hasText={hasText}
+                                  />
+                                )}
+                              </>
+                            );
+                          })()
                         )}
                         {grouped && isPending && (
                           <div className=" text-[11px] text-primary">Sending...</div>
@@ -483,6 +563,7 @@ export function ThreadDrawer({
       {/* Dedicated Thread Reply Composer */}
       <MessageComposer
         key={`thread-composer-${parentId}`}
+        composerHandleRef={threadComposerRef}
         workspaceId={workspaceId}
         channelName={channelName}
         placeholder="Reply in thread..."

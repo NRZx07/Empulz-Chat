@@ -9,6 +9,7 @@ import {
   type ChannelNotificationLevel,
   type ChannelNotificationPreferenceDto,
 } from "../../lib/workspace-api";
+import { useDismiss } from "../../hooks/useDismiss";
 import { useUiStore } from "../../stores/ui";
 
 interface ChannelNotificationPopoverProps {
@@ -24,6 +25,7 @@ export function ChannelNotificationPopover({
   const showToast = useUiStore((s) => s.showToast);
   const setChannelMuted = useUiStore((s) => s.setChannelMuted);
   const [open, setOpen] = useState(false);
+  const rootRef = useDismiss<HTMLDivElement>(open, () => setOpen(false));
 
   const prefQuery = useQuery({
     queryKey: workspaceKeys.channelNotificationPreference(workspaceId, channelId),
@@ -105,7 +107,7 @@ export function ChannelNotificationPopover({
   };
 
   return (
-    <div className="relative">
+    <div ref={rootRef} className="relative">
       <Button
         variant={open ? "primary" : "outline"}
         size="sm"

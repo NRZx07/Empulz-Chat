@@ -1,9 +1,9 @@
 // Centralized static asset imports downloaded from Figma.
 // Zero temporary/expiring URLs remain in application code.
 
-import empulzLogo from "./empulz-logo.png";
-import charactersImg from "./characters.png";
-import empulzMark from "./empulz-mark.png";
+import empulzLogo from "./empulz-logo.webp";
+import charactersImg from "./characters.webp";
+import empulzMark from "./empulz-mark.webp";
 
 import landingBackground from "./landing-background.svg";
 import landingPageBackground from "./landing-page-background.svg";

@@ -143,7 +143,9 @@ export function SavedItemsDrawer({ workspaceId, onJumpToMessage, onClose }: Save
                     {item.message.author.displayName}
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap break-words">
-                    {item.message.body ?? "(Message deleted)"}
+                    {item.message.body === null
+                      ? "(Message deleted)"
+                      : item.message.body.trim() || "Sent a file"}
                   </p>
                 </div>
               </div>

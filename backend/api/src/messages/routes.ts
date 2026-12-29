@@ -1091,8 +1091,11 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
 
             if (activePushUserIds.length > 0) {
               const trimmedBody = body.body.trim();
-              const excerpt =
-                trimmedBody.length > 140 ? `${trimmedBody.slice(0, 137)}...` : trimmedBody;
+              const excerpt = trimmedBody
+                ? trimmedBody.length > 140
+                  ? `${trimmedBody.slice(0, 137)}...`
+                  : trimmedBody
+                : "Sent a file";
               const title =
                 result.pushMeta.channelType === "dm"
                   ? `Message from ${result.hydrated.author_display_name}`
@@ -1555,6 +1558,16 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
             return { error: authz.reason ?? ("FORBIDDEN" as const) };
           }
 
+          if (body.body.length === 0) {
+            const attRes = await client.query<{ id: string }>(
+              `SELECT id FROM attachments WHERE message_id = $1 LIMIT 1`,
+              [messageId],
+            );
+            if (attRes.rows.length === 0) {
+              return { error: "BODY_REQUIRED" as const };
+            }
+          }
+
           await client.query(
             `INSERT INTO message_edits (message_id, workspace_id, previous_body, edited_by)
              VALUES ($1, $2, $3, $4)`,
@@ -1591,6 +1604,15 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
         if (result.error === "CHANNEL_NOT_FOUND" || result.error === "MESSAGE_NOT_FOUND") {
           return reply.status(404).send({
             error: { code: "NOT_FOUND", message: "Message not found", requestId: request.id },
+          });
+        }
+        if (result.error === "BODY_REQUIRED") {
+          return reply.status(400).send({
+            error: {
+              code: "BAD_REQUEST",
+              message: "Message body is required",
+              requestId: request.id,
+            },
           });
         }
         if (result.error === "MESSAGE_DELETED") {
@@ -3483,7 +3505,7 @@ export const messageRoutes: FastifyPluginAsync<{ deps: AppDependencies }> = asyn
               src.channel_name || (src.channel_type === "dm" ? "Direct Message" : "channel"),
             authorId: src.author_id,
             authorName: src.author_name,
-            originalSnippet: (src.body ?? "").slice(0, 280),
+            originalSnippet: (src.body ?? "").trim().slice(0, 280) || "Sent a file",
             createdAt: new Date(src.created_at).toISOString(),
           };
 

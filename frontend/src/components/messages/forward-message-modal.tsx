@@ -108,7 +108,7 @@ export function ForwardMessageModal({
               {message.author.displayName}
             </div>
             <p className="text-[var(--text-secondary)] line-clamp-3 whitespace-pre-wrap">
-              {message.body}
+              {(message.body ?? "").trim() || (message.attachments?.length ? "Sent a file" : "")}
             </p>
           </div>
         )}

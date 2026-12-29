@@ -616,6 +616,7 @@ export async function uploadFileDirect(
   uploadUrl: string,
   file: File,
   onProgress?: (percent: number) => void,
+  mimeType?: string,
 ): Promise<void> {
   onProgress?.(0);
   const isRelativeApiUpload = uploadUrl.startsWith("/") && !uploadUrl.startsWith("//");
@@ -626,7 +627,7 @@ export async function uploadFileDirect(
   const res = await fetch(targetUrl, {
     method: "PUT",
     headers: {
-      "Content-Type": file.type || "application/octet-stream",
+      "Content-Type": mimeType || file.type || "application/octet-stream",
     },
     body: file,
     credentials: isRelativeApiUpload ? "include" : "omit",

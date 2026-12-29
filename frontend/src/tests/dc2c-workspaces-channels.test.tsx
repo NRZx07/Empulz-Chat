@@ -327,7 +327,7 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
       });
     });
 
-    it("opens New message dialog and creates a DM channel", async () => {
+    it("lists members under the Direct message dropdown and opens a DM with the clicked one", async () => {
       const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === "/api/v1/workspaces/ws-1/members") {
           return makeJsonResponse({
@@ -373,12 +373,59 @@ describe("DC-2c Workspaces, Invites, Channels, DMs UI", () => {
         </MemoryRouter>,
       );
 
-      fireEvent.click(screen.getByRole("button", { name: /new message/i }));
-      const dmDialog = await screen.findByRole("dialog", { name: /new message/i });
-      const bobBtn = await within(dmDialog).findByRole("button", { name: /bob builder/i });
-      fireEvent.click(bobBtn);
+      const toggle = await screen.findByRole("button", { name: /^direct message \(1\)/i });
+      expect(screen.queryByRole("button", { name: /bob builder/i })).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      fireEvent.click(screen.getByRole("button", { name: /bob builder/i }));
 
       expect(await screen.findByTestId("location-probe")).toHaveTextContent("/w/ws-1/c/dm-123");
+    });
+
+    it("keeps unread, group and former-member chats reachable from the Direct message dropdown", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (url: string) =>
+          url === "/api/v1/workspaces/ws-1/members"
+            ? makeJsonResponse({
+                members: [
+                  { id: "u-2", displayName: "Bob Builder", avatarUrl: null, role: "member" },
+                ],
+              })
+            : makeErrorResponse(404, "NOT_FOUND", "Not found"),
+        ),
+      );
+      const dm = (id: string, extra: object) =>
+        ({
+          id,
+          workspaceId: "ws-1",
+          type: "dm",
+          isMember: true,
+          otherUser: null,
+          ...extra,
+        }) as ChannelDto;
+      renderWithQuery(
+        <MemoryRouter>
+          <ChannelSidebar
+            workspace={workspace}
+            channels={[
+              dm("dm-bob", {
+                hasUnread: true,
+                otherUser: { id: "u-2", displayName: "Bob Builder" },
+              }),
+              dm("dm-group", { isGroupDm: true, name: "Launch crew" }),
+              dm("dm-left", { otherUser: { id: "u-9", displayName: "Lena Left" } }),
+            ]}
+            isLoading={false}
+          />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByLabelText("1 unread direct message")).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("button", { name: /^direct message \(1\)/i }));
+      const hrefs = [/bob builder/i, /launch crew/i, /lena left/i].map((name) =>
+        screen.getByRole("link", { name }).getAttribute("href"),
+      );
+      expect(hrefs).toEqual(["/w/ws-1/c/dm-bob", "/w/ws-1/c/dm-group", "/w/ws-1/c/dm-left"]);
     });
   });
 

@@ -210,7 +210,8 @@ describe("Responsive WorkspaceShell (Phone, Tablet & Desktop)", () => {
     expect(document.body.style.overflow).toBe("");
 
     // Opening right context drawer locks body scroll; tapping backdrop closes it
-    fireEvent.click(screen.getByRole("button", { name: "Open members drawer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Channel settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Channel members" }));
     const drawerBackdrop = await screen.findByTestId("mobile-drawer-backdrop");
     expect(document.body.style.overflow).toBe("hidden");
     fireEvent.click(drawerBackdrop);

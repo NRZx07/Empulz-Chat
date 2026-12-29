@@ -334,8 +334,9 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
     const updatedBadge = await screen.findByTitle("Out for lunch");
     expect(updatedBadge).toHaveTextContent("🥪");
 
-    // Open status modal from sidebar footer -> pick preset -> Save status
-    fireEvent.click(screen.getByRole("button", { name: /set custom status/i }));
+    // Open status modal from the account menu -> pick preset -> Save status
+    fireEvent.click(screen.getByRole("button", { name: "Your account" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Update your status" }));
     fireEvent.click(await screen.findByRole("button", { name: /focusing/i }));
     fireEvent.click(screen.getByRole("button", { name: /save status/i }));
 
@@ -346,12 +347,15 @@ describe("DC-6b Google Calendar & Custom Status Web UI Tests", () => {
       expect(members?.find((m) => m.id === "u-1")?.customStatusText).toBe("Focusing");
     });
 
-    expect(await screen.findByText("Focusing")).toBeInTheDocument();
-
-    // Open modal again -> Clear status
-    fireEvent.click(screen.getByRole("button", { name: /set custom status/i }));
+    // Open it from the avatar in the left rail -> Clear status
+    fireEvent.click(screen.getByRole("button", { name: "Set custom status" }));
     fireEvent.click(await screen.findByRole("button", { name: /clear status/i }));
 
-    expect(await screen.findByText("Set a status")).toBeInTheDocument();
+    await waitFor(() => {
+      const members = queryClient.getQueryData<
+        Array<{ id: string; customStatusText?: string | null }>
+      >(workspaceKeys.members("ws-1"));
+      expect(members?.find((m) => m.id === "u-1")?.customStatusText).toBeNull();
+    });
   });
 });

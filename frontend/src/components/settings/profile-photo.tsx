@@ -4,6 +4,7 @@ import { MAX_ATTACHMENT_SIZE_BYTES } from "@empulz/shared";
 import { apiClient } from "../../lib/api-client";
 import { useAuthStore, type AuthUser } from "../../stores/auth";
 import { AvatarContent } from "../ui/avatar-content";
+import { CropPhotoDialog } from "./crop-photo-dialog";
 
 const TEXT_BUTTON =
   "cursor-pointer rounded text-xs font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-wait disabled:opacity-60";
@@ -14,6 +15,8 @@ export function ProfilePhoto({ children }: { children: ReactNode }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Object URL of the chosen picture while it is being cropped */
+  const [cropUrl, setCropUrl] = useState<string | null>(null);
 
   const save = async (request: () => Promise<{ avatarUrl: string | null }>) => {
     setIsBusy(true);
@@ -29,19 +32,28 @@ export function ProfilePhoto({ children }: { children: ReactNode }) {
     }
   };
 
-  const upload = (file: File) => {
+  const choose = (file: File) => {
     if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       setError("Please choose a picture smaller than 10 MB");
       return;
     }
+    setError(null);
+    setCropUrl(URL.createObjectURL(file));
+  };
+
+  const closeCrop = () => {
+    if (cropUrl) URL.revokeObjectURL(cropUrl);
+    setCropUrl(null);
+  };
+
+  const upload = (picture: Blob) =>
     void save(() =>
       apiClient("/me/avatar", {
         method: "POST",
-        headers: { "Content-Type": file.type },
-        body: file,
+        headers: { "Content-Type": picture.type },
+        body: picture,
       }),
     );
-  };
 
   const remove = () =>
     void save(async () => {
@@ -81,7 +93,7 @@ export function ProfilePhoto({ children }: { children: ReactNode }) {
           const file = e.target.files?.[0];
           // Lets the same file be chosen again
           e.target.value = "";
-          if (file) upload(file);
+          if (file) choose(file);
         }}
       />
       <div className="flex gap-3">
@@ -104,6 +116,20 @@ export function ProfilePhoto({ children }: { children: ReactNode }) {
           </button>
         )}
       </div>
+      {cropUrl && (
+        <CropPhotoDialog
+          url={cropUrl}
+          onCancel={closeCrop}
+          onCropped={(picture) => {
+            closeCrop();
+            upload(picture);
+          }}
+          onUnreadable={() => {
+            closeCrop();
+            setError("Please choose a PNG, JPG or WebP picture");
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="max-w-40 text-center text-xs font-medium text-danger">
           {error}

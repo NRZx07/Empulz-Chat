@@ -444,6 +444,7 @@ describe("DC-4b Chat UX & Members Drawer Coverage", () => {
     );
 
     await screen.findAllByText("Bob Peer");
+    fireEvent.click(await screen.findByRole("button", { name: /^direct message \(2\)/i }));
     await waitFor(() => {
       expect(screen.getAllByLabelText("Online").length).toBeGreaterThanOrEqual(1);
     });
@@ -550,7 +551,7 @@ describe("DC-4b Chat UX & Members Drawer Coverage", () => {
     fireEvent.change(await screen.findByLabelText(/search emoji/i), {
       target: { value: "rocket" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /emoji rocket ship launch/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /emoji rocket/i }));
 
     await waitFor(() => {
       expect(reactionPutUrls).toHaveLength(1);

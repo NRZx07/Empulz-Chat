@@ -314,7 +314,7 @@ describe("DC-3c Web Messaging UI Tests", () => {
 
     // Reaction optimistic + rollback on 500
     fireEvent.click(screen.getByRole("button", { name: /add reaction/i }));
-    fireEvent.click(screen.getByRole("button", { name: /emoji thumbsup like/i }));
+    fireEvent.click(screen.getByRole("button", { name: /emoji thumbs up/i }));
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: /reaction 👍 count 1/i }),
